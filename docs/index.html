@@ -281,6 +281,11 @@
     <circle cx="11" cy="11" r="11" fill="#42322D"/>
     <path d="M6.2 11.4l3.5 3.5 6.4-7" fill="none" stroke="#C48C76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   </symbol>
+  <!-- Светлый вариант — на тёмных кнопках, как значок трея при тёмной теме Windows. -->
+  <symbol id="done-light" viewBox="0 0 22 22">
+    <circle cx="11" cy="11" r="11" fill="#C9937D"/>
+    <path d="M6.2 11.4l3.5 3.5 6.4-7" fill="none" stroke="#2A1F1B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
 </svg>
 
 <div class="wrap">
@@ -299,7 +304,7 @@
       <p class="lede">donedock для Claude Desktop на Windows. Пока вы в другом окне, он собирает сессии, которые закончили работу, в&nbsp;правый нижний угол экрана. Щелчок по строке открывает нужную сессию.</p>
       <div class="cta">
         <a class="btn" href="https://github.com/KotovDima1C/donedock/releases/latest/download/donedock-win-x64.zip">
-          <svg class="dot" aria-hidden="true"><use href="#done"/></svg>
+          <svg class="dot" aria-hidden="true"><use href="#done-light"/></svg>
           Скачать для Windows
         </a>
         <small>Windows 10/11 · Claude Desktop<br>бесплатно, MIT</small>
@@ -409,7 +414,7 @@
   </div>
 </aside>
 <button type="button" class="tray" id="tray" hidden>
-  <svg aria-hidden="true"><use href="#done"/></svg>Показать donedock
+  <svg aria-hidden="true"><use href="#done-light"/></svg>Показать donedock
 </button>
 
 <script>

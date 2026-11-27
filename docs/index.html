@@ -48,23 +48,38 @@
 
   .wrap { max-width: 1040px; margin: 0 auto; padding: 0 28px; }
 
-  /* ---------- Шапка ---------- */
+  /* ---------- Шапка: закреплена, подсвечивает текущий раздел ---------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(220, 226, 232, .88);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    border-bottom: 1px solid transparent;
+    transition: border-color .2s ease;
+  }
+  .topbar.scrolled { border-bottom-color: var(--desk-deep); }
   .top {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 22px 0;
+    height: 68px;
   }
+  section[id] { scroll-margin-top: 76px; }
+  html { scroll-behavior: smooth; }
   .mark {
     display: inline-flex; align-items: center; gap: 10px;
     font: 700 19px/1 var(--display); letter-spacing: -0.01em;
     color: var(--ink); text-decoration: none;
   }
   .mark svg { width: 24px; height: 24px; }
-  .top nav { display: flex; gap: 22px; font-weight: 500; font-size: 15px; }
-  .top nav a { color: var(--ink-soft); text-decoration: none; }
+  .top nav { display: flex; gap: 24px; font-weight: 500; font-size: 15px; align-self: stretch; }
+  .top nav a {
+    display: flex; align-items: center; color: var(--ink-soft); text-decoration: none;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; padding-top: 2px;
+    transition: color .15s ease, border-color .15s ease;
+  }
   .top nav a:hover { color: var(--ink); }
+  .top nav a.active { color: var(--ink); border-bottom-color: var(--steel); }
 
   /* ---------- Первый экран ---------- */
-  .hero { padding: 84px 0 110px; }
+  .hero { padding: 64px 0 110px; }
   .hero h1 {
     font: 700 clamp(40px, 7.4vw, 88px)/1.02 var(--display);
     letter-spacing: -0.035em;
@@ -139,7 +154,7 @@
   .how strong { color: var(--ink); font-weight: 600; }
 
   footer {
-    padding: 40px 0 220px; border-top: 1px solid var(--desk-deep);
+    padding: 40px 0 56px; border-top: 1px solid var(--desk-deep);
     font: 400 14px/1.6 var(--mono); color: var(--ink-soft);
   }
   footer a { color: var(--ink-soft); }
@@ -259,17 +274,19 @@
   /* ---------- Узкие экраны ---------- */
   @media (max-width: 760px) {
     body { font-size: 16px; }
-    .hero { padding: 48px 0 80px; }
+    .hero { padding: 32px 0 80px; }
+    .top { height: 60px; }
     .lede { font-size: 18px; }
     .features, .needs { grid-template-columns: 1fr; }
     .steps > li { grid-template-columns: 44px 1fr; }
     .steps > li::before { font-size: 26px; }
     .top nav a:not(.gh) { display: none; }
     .rows { max-height: calc(3 * 56px + 2 * 6px); }
-    footer { padding-bottom: 300px; }
+    footer { padding-bottom: 260px; } /* на телефоне виджет во всю ширину — не закрывать подвал */
   }
 
   @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 </style>
@@ -288,15 +305,20 @@
   </symbol>
 </svg>
 
-<div class="wrap">
-  <header class="top">
-    <a class="mark" href="#"><svg aria-hidden="true"><use href="#done"/></svg>donedock</a>
-    <nav>
+<header class="topbar" id="topbar">
+  <div class="wrap top">
+    <a class="mark" href="#top"><svg aria-hidden="true"><use href="#done"/></svg>donedock</a>
+    <nav aria-label="Разделы">
       <a href="#features">Что умеет</a>
       <a href="#install">Установка</a>
+      <a href="#needs">Что нужно</a>
+      <a href="#how">Как устроено</a>
       <a class="gh" href="https://github.com/KotovDima1C/donedock">GitHub</a>
     </nav>
-  </header>
+  </div>
+</header>
+
+<div class="wrap" id="top">
 
   <main>
     <section class="hero">
@@ -370,7 +392,7 @@
       </ol>
     </section>
 
-    <section class="part">
+    <section class="part" id="needs">
       <h2>Что нужно</h2>
       <dl class="needs">
         <div><dt>Windows 10 или 11</dt><dd>Виджет — обычное окно Windows.</dd></div>
@@ -379,7 +401,7 @@
       </dl>
     </section>
 
-    <section class="part">
+    <section class="part" id="how">
       <h2>Как устроено</h2>
       <div class="how">
         <p><strong>Мод внутри Claude</strong> раз в&nbsp;8&nbsp;секунд смотрит список сессий. Сессия была «в работе» и перестала — значит, закончила. Мод записывает её в&nbsp;файл на&nbsp;вашем компьютере.</p>
@@ -539,6 +561,41 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const timer = setInterval(() => { if (!queue.length) clearInterval(timer); else finish(); }, reduced ? 9000 : 6000);
   setInterval(render, 30000); // обновить «N мин назад»
+
+  // Шапка: линия снизу после начала прокрутки и подсветка текущего раздела.
+  const topbar = document.getElementById("topbar");
+  const links = [...topbar.querySelectorAll('nav a[href^="#"]')];
+  const sections = links.map(a => document.querySelector(a.getAttribute("href")));
+  // Нажали пункт меню — подсвечен он, пока вы сами не начнёте листать
+  // (иначе у коротких разделов в конце страницы загорится последний).
+  let picked = null;
+  links.forEach((a, i) => a.addEventListener("click", e => {
+    e.preventDefault();
+    picked = sections[i];
+    sections[i].scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    try { history.replaceState(null, "", a.getAttribute("href")); } catch { /* не страшно */ }
+    spy();
+  }));
+  for (const ev of ["wheel", "touchstart", "keydown", "mousedown"])
+    addEventListener(ev, e => { if (!e.target.closest?.(".top nav")) picked = null; }, { passive: true });
+
+  function spy() {
+    topbar.classList.toggle("scrolled", scrollY > 4);
+    const line = 120; // раздел «текущий», когда его верх прошёл под шапкой
+    let current = null;
+    for (const sec of sections) if (sec.getBoundingClientRect().top <= line) current = sec;
+    // Долистали до конца — последний раздел, даже если он короткий.
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) current = sections[sections.length - 1];
+    if (picked) current = picked;
+    links.forEach((a, i) => {
+      const on = sections[i] === current;
+      a.classList.toggle("active", on);
+      if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+    });
+  }
+  addEventListener("scroll", spy, { passive: true });
+  addEventListener("resize", spy);
+  spy();
 
   document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = "Скопировано"; }

@@ -150,6 +150,7 @@
     width: 340px; max-width: calc(100vw - 32px);
     font-family: "Segoe UI", var(--body);
     color: var(--glass-text);
+    opacity: var(--op, 1); /* прозрачность с ползунка; «скрыть» ниже перебивает её */
     transition: opacity .2s ease, transform .25s ease;
   }
   .dock[hidden] { display: block; opacity: 0; transform: translateY(12px); pointer-events: none; }
@@ -513,7 +514,7 @@
     knob.style.top = (100 - t) + "%";
     opv.textContent = opacity + "%";
     opr.setAttribute("aria-valuenow", opacity);
-    dock.style.opacity = opacity / 100;
+    dock.style.setProperty("--op", opacity / 100);
   }
   const fromY = y => { const r = opr.getBoundingClientRect(); setOpacity(20 + (r.bottom - y) / r.height * 80); };
   opr.addEventListener("pointerdown", e => { opr.setPointerCapture(e.pointerId); fromY(e.clientY); });

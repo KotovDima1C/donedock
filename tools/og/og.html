@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<!-- Баннер для превью ссылки (Telegram, VK, соцсети): 1200×630.
+     Перерисовать: tools/og/render.ps1 → docs/og.png -->
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Onest:wght@400;500;600&family=Caveat:wght@700&display=block" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    position: relative; color: #18202A;
+    font: 400 24px/1.45 "Onest", "Segoe UI", sans-serif;
+    /* стальной «рабочий стол», как на сайте, с мягким светом из угла */
+    background:
+      radial-gradient(700px 480px at 100% 100%, rgba(59, 91, 126, .28), transparent 70%),
+      linear-gradient(160deg, #E6EBF0 0%, #D6DDE5 100%);
+  }
+  .left { position: absolute; left: 72px; top: 62px; width: 600px; }
+  .brand { display: flex; align-items: center; gap: 14px; font: 700 30px/1 "Unbounded", sans-serif; letter-spacing: -0.01em; }
+  .brand svg { width: 46px; height: 46px; }
+  h1 { margin: 56px 0 0; font: 700 72px/1.02 "Unbounded", sans-serif; letter-spacing: -0.035em; }
+  h1 .quiet { color: #4A5563; font-weight: 500; }
+  .sub { margin: 34px 0 0; font-size: 25px; color: #2C3643; max-width: 520px; }
+  .url { position: absolute; left: 72px; bottom: 52px; font: 500 22px/1 "Onest", sans-serif; color: #4A5563; }
+
+  /* Виджет — в правом нижнем углу «экрана», крупно */
+  .dock {
+    position: absolute; right: 46px; bottom: 44px; width: 470px;
+    background: #1A1B1E; border: 1.5px solid #36373C; border-radius: 20px; padding: 0 11px 11px;
+    box-shadow: 0 40px 70px -30px rgba(10, 20, 40, .6), 0 6px 16px -6px rgba(10, 20, 40, .3);
+    color: #EEEEEE; font-family: "Segoe UI", "Onest", sans-serif;
+  }
+  .head { display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 6px 0 12px; border-bottom: 1.5px solid #2A2B2F; margin-bottom: 9px; }
+  .head .t { font-weight: 600; font-size: 20px; }
+  .head .n { font-weight: 600; font-size: 20px; color: #91959C; margin-right: auto; }
+  .head .op { width: 36px; height: 36px; display: grid; place-items: center; color: #91959C; }
+  .head .op svg { width: 19px; height: 19px; }
+  .head .clear { font-size: 16px; color: #91959C; padding: 0 10px; }
+  .head .hide { font-size: 16px; padding: 7px 16px; border-radius: 10px; background: #36383D; border: 1.5px solid #4E5056; }
+  .rows {
+    display: grid; gap: 9px;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 64px), transparent);
+    max-height: calc(4 * 78px + 3 * 9px); overflow: hidden;
+  }
+  .row { height: 78px; border-radius: 14px; background: #242529; display: flex; align-items: center; gap: 16px; padding: 0 18px; }
+  .row.hover { background: #2F3035; }
+  .row svg { width: 31px; height: 31px; flex: none; }
+  .row .tt { font-weight: 600; font-size: 19px; }
+  .row .st { font-size: 15.5px; color: #91959C; margin-top: 2px; }
+  .row .x { margin-left: auto; color: #C8CAD0; font-size: 17px; }
+
+  /* записка «поддержи звездой» — как у MD Viewer */
+  .sticker {
+    position: absolute; right: 70px; top: 40px; z-index: 3; padding: 16px 20px 12px;
+    color: #4a3d00; background: #fff3b5; border-radius: 3px 3px 14px 3px;
+    box-shadow: 0 16px 28px -14px rgba(60, 30, 0, .55), 0 2px 4px rgba(60, 30, 0, .12);
+    transform: rotate(4deg); text-align: center;
+    font: 700 31px/1.05 "Caveat", "Segoe Print", cursive;
+  }
+  .sticker::before {
+    content: ""; position: absolute; top: -11px; left: 50%; width: 80px; height: 24px; transform: translateX(-50%) rotate(-4deg);
+    background: rgba(255, 255, 255, .6); border: 1px solid rgba(160, 140, 60, .2); border-radius: 2px;
+  }
+  .sticker .star { color: #e0a100; }
+  .sticker .heart { font-family: "Segoe UI Emoji", sans-serif; font-size: .8em; }
+</style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="done" viewBox="0 0 22 22">
+      <circle cx="11" cy="11" r="11" fill="#42322D"/>
+      <path d="M6.2 11.4l3.5 3.5 6.4-7" fill="none" stroke="#C48C76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </svg>
+
+  <div class="left">
+    <div class="brand"><svg><use href="#done"/></svg>donedock</div>
+    <h1>Готово.<br><span class="quiet">Ждёт в&nbsp;углу.</span></h1>
+    <p class="sub">Закончившие сессии Claude Desktop собираются в&nbsp;углу экрана. Щелчок&nbsp;— и&nbsp;вы в&nbsp;нужной сессии.</p>
+  </div>
+  <div class="url">kotovdima1c.github.io/donedock</div>
+
+  <div class="sticker">Поддержи <span class="star">★</span><br>на GitHub <span class="heart">❤️</span></div>
+
+  <div class="dock">
+    <div class="head">
+      <span class="t">Готово</span><span class="n">5</span>
+      <span class="op"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 1a6 6 0 0 0 0 12z" fill="currentColor"/></svg></span>
+      <span class="clear">очистить</span>
+      <span class="hide">скрыть</span>
+    </div>
+    <div class="rows">
+      <div class="row hover"><svg><use href="#done"/></svg><div><div class="tt">Тесты для модуля оплаты</div><div class="st">закончила только что</div></div><span class="x">✕</span></div>
+      <div class="row"><svg><use href="#done"/></svg><div><div class="tt">Перевод README на английский</div><div class="st">закончила 4 мин назад</div></div></div>
+      <div class="row"><svg><use href="#done"/></svg><div><div class="tt">Разбор логов прод-сервера</div><div class="st">закончила 12 мин назад</div></div></div>
+      <div class="row"><svg><use href="#done"/></svg><div><div class="tt">Рефакторинг формы заказа</div><div class="st">закончила 31 мин назад</div></div></div>
+      <div class="row"><svg><use href="#done"/></svg><div><div class="tt">Миграция на новую схему БД</div><div class="st">закончила 1 ч назад</div></div></div>
+    </div>
+  </div>
+</body>
+</html>

@@ -38,6 +38,7 @@
 - `types/index.d.ts` — контракт `$.state`
 - `widget/` — окно: `Program.cs` (трей, автозапуск), `DockForm.cs` (отрисовка, клики, прозрачность), `Store.cs` (чтение файла мода)
 - `docs/index.html` — страница проекта для GitHub Pages: описание, установка, кнопка «Скачать» и живой пример виджета в углу. Кнопка ведёт на `releases/latest/download/donedock-win-x64.zip` — заработает, когда появится репозиторий и релиз.
+- `tools/og/` — баннер превью ссылки (Telegram, VK): `og.html` 1200×630, `render.ps1` рисует его через Edge в `docs/og.png`
 - `LICENSE` — MIT
 
 ## Запуск

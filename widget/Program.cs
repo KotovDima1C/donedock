@@ -12,6 +12,14 @@ static class Program
     static void Main(string[] args)
     {
         // --snapshot файл.png [строка-под-мышью] [прокрутка-px]
+        // --icon файл.png: сохранить значок трея (для проверки вида).
+        if (args.Length == 2 && args[0] == "--icon")
+        {
+            using var icon = IconBitmap();
+            icon.Save(args[1]);
+            return;
+        }
+
         if (args.Length >= 2 && args[0] == "--snapshot")
         {
             ApplicationConfiguration.Initialize();
@@ -63,18 +71,30 @@ static class Program
         else key.DeleteValue(RunName, throwOnMissingValue: false);
     }
 
-    /// <summary>Значок трея: терракотовый кружок с галочкой.</summary>
+    /// <summary>
+    /// Значок трея — как на сайте: тёмно-коричневый кружок, приглушённая
+    /// терракотовая галочка (те же цвета, что у строк виджета).
+    /// </summary>
     static Icon MakeIcon()
     {
-        using var bmp = new Bitmap(32, 32);
+        using var bmp = IconBitmap();
+        return Icon.FromHandle(bmp.GetHicon());
+    }
+
+    static Bitmap IconBitmap()
+    {
+        var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var b = new SolidBrush(Color.FromArgb(217, 119, 87));
-            g.FillEllipse(b, 1, 1, 30, 30);
-            using var p = new Pen(Color.White, 3.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-            g.DrawLines(p, [new PointF(9, 16.5f), new PointF(14, 21.5f), new PointF(23, 11)]);
+            g.Clear(Color.Transparent);
+            using var b = new SolidBrush(Color.FromArgb(0x42, 0x32, 0x2D));
+            g.FillEllipse(b, 0.5f, 0.5f, 31, 31);
+            using var p = new Pen(Color.FromArgb(0xC4, 0x8C, 0x76), 2.9f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            // Галочка из значка сайта (viewBox 22), увеличенная до 32.
+            const float k = 32f / 22f;
+            g.DrawLines(p, [new PointF(6.2f * k, 11.4f * k), new PointF(9.7f * k, 14.9f * k), new PointF(16.1f * k, 7.9f * k)]);
         }
-        return Icon.FromHandle(bmp.GetHicon());
+        return bmp;
     }
 }

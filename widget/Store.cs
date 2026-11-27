@@ -61,7 +61,10 @@ public sealed class Store
                     var id = Str(e, "id");
                     var at = Str(e, "finishedAt");
                     if (id == "" || !DateTimeOffset.TryParse(at, out var when)) continue;
-                    if (_dismissed.TryGetValue(id, out var seen) && seen == at) continue;
+                    // Просмотрено, если закончила не позже отмеченного. Сравниваем время, а не строку:
+                    // две копии мода пишут одну и ту же сессию с разницей в доли секунды.
+                    if (_dismissed.TryGetValue(id, out var seen) &&
+                        (seen == at || DateTimeOffset.TryParse(seen, out var seenAt) && when <= seenAt)) continue;
                     var entry = new DoneEntry(id, Str(e, "title") is { Length: > 0 } t ? t : id, Str(e, "link"), when, at);
                     if (!byId.TryGetValue(id, out var old) || old.FinishedAt < when) byId[id] = entry;
                 }

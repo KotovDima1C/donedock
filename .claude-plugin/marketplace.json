@@ -1,0 +1,13 @@
+{
+  "name": "donedock",
+  "owner": {
+    "name": "KotovDima1C"
+  },
+  "plugins": [
+    {
+      "name": "donedock",
+      "source": "./"
+    }
+  ],
+  "description": "Claude Code mods by KotovDima1C"
+}

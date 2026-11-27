@@ -189,18 +189,34 @@
     box-shadow: 0 10px 24px -10px rgba(0,0,0,.5);
   }
   .slider[hidden] { display: none; }
-  .slider output { font-size: 11px; font-weight: 600; margin-bottom: 8px; }
-  .slider input {
-    writing-mode: vertical-lr; direction: rtl;
-    width: 16px; flex: 1; margin: 0; accent-color: #C8CAD0; cursor: pointer;
+  .slider output { font-size: 11px; font-weight: 600; margin-bottom: 10px; }
+  /* Свой ползунок, как в настоящем виджете: тонкая дорожка и круглая ручка. */
+  .track { position: relative; width: 24px; flex: 1; cursor: pointer; touch-action: none; }
+  .track::before, .track .fill {
+    content: ""; position: absolute; left: 50%; width: 4px; margin-left: -2px; border-radius: 2px;
   }
+  .track::before { top: 0; bottom: 0; background: #3A3C42; }
+  .track .fill { bottom: 0; background: #C8CAD0; }
+  .track .knob {
+    position: absolute; left: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+    border-radius: 50%; background: #EEEEEE; transition: transform .1s ease;
+  }
+  .track:hover .knob, .track:focus-visible .knob { transform: scale(1.15); }
 
   .rows {
     list-style: none; margin: 0; padding: 0 0 0 0;
     max-height: calc(4 * 56px + 3 * 6px); overflow-y: auto;
-    scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.3) transparent;
     display: grid; gap: 6px;
   }
+  /* Chrome/Edge — свои стили; Firefox их не знает, ему — стандартные свойства. */
+  @supports not selector(::-webkit-scrollbar) {
+    .rows { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.3) transparent; }
+  }
+  .rows::-webkit-scrollbar { width: 6px; }
+  .rows::-webkit-scrollbar-track { background: transparent; }
+  .rows::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 3px; }
+  .rows::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.35); }
+  .rows::-webkit-scrollbar-button { display: none; height: 0; }
   .rows.fade-bottom { -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent); mask-image: linear-gradient(#000 calc(100% - 48px), transparent); }
   .rows.fade-top { -webkit-mask-image: linear-gradient(transparent, #000 40px); mask-image: linear-gradient(transparent, #000 40px); }
   .rows.fade-top.fade-bottom { -webkit-mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 48px), transparent); }
@@ -383,7 +399,7 @@
       </button>
       <div class="slider" id="slider" hidden>
         <output id="opv">100%</output>
-        <input type="range" id="opr" min="20" max="100" step="1" value="100" aria-label="Прозрачность, %">
+        <div class="track" id="opr" role="slider" tabindex="0" aria-label="Прозрачность" aria-valuemin="20" aria-valuemax="100" aria-valuenow="100"><span class="fill"></span><span class="knob"></span></div>
       </div>
       <button type="button" class="ghost" id="clear">очистить</button>
       <button type="button" class="solid" id="hide">скрыть</button>
@@ -487,11 +503,27 @@
     op.setAttribute("aria-expanded", String(!slider.hidden));
     slider.style.left = (op.offsetLeft + op.offsetWidth / 2 - 22) + "px";
   });
-  opr.addEventListener("input", () => {
-    opv.textContent = opr.value + "%";
-    panel.style.opacity = slider.style.opacity = "";
-    dock.style.opacity = opr.value / 100;
+  // Ползунок прозрачности: тянуть мышью, колесо, стрелки.
+  let opacity = 100;
+  const fill = opr.querySelector(".fill"), knob = opr.querySelector(".knob");
+  function setOpacity(v) {
+    opacity = Math.max(20, Math.min(100, Math.round(v)));
+    const t = (opacity - 20) / 80 * 100;
+    fill.style.height = t + "%";
+    knob.style.top = (100 - t) + "%";
+    opv.textContent = opacity + "%";
+    opr.setAttribute("aria-valuenow", opacity);
+    dock.style.opacity = opacity / 100;
+  }
+  const fromY = y => { const r = opr.getBoundingClientRect(); setOpacity(20 + (r.bottom - y) / r.height * 80); };
+  opr.addEventListener("pointerdown", e => { opr.setPointerCapture(e.pointerId); fromY(e.clientY); });
+  opr.addEventListener("pointermove", e => { if (opr.hasPointerCapture(e.pointerId)) fromY(e.clientY); });
+  slider.addEventListener("wheel", e => { e.preventDefault(); setOpacity(opacity + (e.deltaY < 0 ? 5 : -5)); }, { passive: false });
+  opr.addEventListener("keydown", e => {
+    const step = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }[e.key];
+    if (step) { e.preventDefault(); setOpacity(opacity + step); }
   });
+  setOpacity(100);
   document.addEventListener("click", e => {
     if (!slider.hidden && !e.target.closest("#slider, #op")) { slider.hidden = true; op.setAttribute("aria-expanded", "false"); }
   });

@@ -1,6 +1,12 @@
 {
   "name": "donedock",
-  "version": "0.3.0",
-  "description": "Виджет «Готово»: сессии, которые закончили работу и ждут тебя; клик — переход в сессию",
+  "version": "0.4.0",
+  "description": "Датчик для виджета donedock: замечает сессии, которые закончили работу, и пишет их в общее хранилище; окно «Готово» показывает их в углу экрана",
+  "author": {
+    "name": "KotovDima1C",
+    "url": "https://github.com/KotovDima1C"
+  },
+  "homepage": "https://github.com/KotovDima1C/donedock",
+  "license": "MIT",
   "types": "./types/index.d.ts"
 }

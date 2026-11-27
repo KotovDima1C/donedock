@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>donedock — закончившие сессии Claude в углу экрана</title>
+<meta name="description" content="Виджет для Claude Desktop на Windows: сессии, которые закончили работу, ждут в правом нижнем углу. Щелчок — и вы в нужной сессии.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2342322D'/%3E%3Cpath d='M9 16.5l5 5 9-10.5' fill='none' stroke='%23C48C76' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    /* Палитра: стальной «рабочий стол», чернила, тёмное стекло виджета, приглушённая терракота галочки. */
+    --desk: #DCE2E8;
+    --desk-deep: #CBD3DB;
+    --ink: #18202A;
+    --ink-soft: #4A5563;
+    --steel: #3B5B7E;
+    --glass: #1A1B1E;
+    --glass-row: #242529;
+    --glass-row-hover: #2F3035;
+    --glass-line: #36373C;
+    --glass-text: #EEEEEE;
+    --glass-sub: #91959C;
+    --dot: #42322D;
+    --check: #C48C76;
+
+    --display: "Unbounded", "Segoe UI", sans-serif;
+    --body: "Onest", "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--desk);
+    color: var(--ink);
+    font: 400 17px/1.6 var(--body);
+  }
+  a { color: var(--steel); text-underline-offset: 3px; }
+  a:focus-visible, button:focus-visible, input:focus-visible {
+    outline: 2px solid var(--steel);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 28px; }
+
+  /* ---------- Шапка ---------- */
+  .top {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 22px 0;
+  }
+  .mark {
+    display: inline-flex; align-items: center; gap: 10px;
+    font: 700 19px/1 var(--display); letter-spacing: -0.01em;
+    color: var(--ink); text-decoration: none;
+  }
+  .mark svg { width: 24px; height: 24px; }
+  .top nav { display: flex; gap: 22px; font-weight: 500; font-size: 15px; }
+  .top nav a { color: var(--ink-soft); text-decoration: none; }
+  .top nav a:hover { color: var(--ink); }
+
+  /* ---------- Первый экран ---------- */
+  .hero { padding: 84px 0 110px; }
+  .hero h1 {
+    font: 700 clamp(40px, 7.4vw, 88px)/1.02 var(--display);
+    letter-spacing: -0.035em;
+    margin: 0 0 30px;
+    max-width: 12ch;
+  }
+  .hero h1 .quiet { color: var(--ink-soft); font-weight: 500; }
+  .lede { font-size: 20px; line-height: 1.55; max-width: 34em; margin: 0 0 40px; color: var(--ink); }
+  .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 26px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 12px;
+    background: var(--glass); color: var(--glass-text);
+    font: 600 17px/1 var(--body);
+    padding: 17px 26px 17px 20px; border-radius: 12px;
+    text-decoration: none;
+    box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 10px 24px -12px rgba(24,32,42,.6);
+    transition: transform .15s ease, background .15s ease;
+  }
+  .btn:hover { background: #26272B; transform: translateY(-1px); }
+  .btn .dot { width: 26px; height: 26px; flex: none; }
+  .cta small { font: 400 14px/1.5 var(--mono); color: var(--ink-soft); }
+
+  .look { margin: 44px 0 0; font: 400 14px/1.5 var(--mono); color: var(--ink-soft); max-width: 36em; }
+
+  /* ---------- Разделы ---------- */
+  section.part { padding: 72px 0; border-top: 1px solid var(--desk-deep); }
+  .part h2 {
+    font: 700 clamp(26px, 3.4vw, 36px)/1.15 var(--display);
+    letter-spacing: -0.02em; margin: 0 0 36px;
+  }
+
+  .features {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 34px 56px; margin: 0; padding: 0; list-style: none;
+  }
+  .features h3 { font: 600 19px/1.3 var(--body); margin: 0 0 6px; }
+  .features p { margin: 0; color: var(--ink-soft); }
+  kbd {
+    font: 500 0.86em var(--mono); background: var(--glass); color: var(--glass-text);
+    padding: 2px 7px; border-radius: 5px;
+  }
+
+  .steps { counter-reset: step; list-style: none; margin: 0; padding: 0; display: grid; gap: 34px; }
+  .steps > li { counter-increment: step; display: grid; grid-template-columns: 64px 1fr; gap: 0 10px; }
+  .steps > li::before {
+    content: counter(step);
+    font: 700 34px/1 var(--display); color: var(--steel);
+  }
+  .steps h3 { font: 600 19px/1.3 var(--body); margin: 4px 0 8px; }
+  .steps p { margin: 0 0 12px; color: var(--ink-soft); max-width: 40em; }
+  .cmd {
+    position: relative; display: flex; align-items: center; gap: 12px;
+    background: var(--glass); color: var(--glass-text);
+    font: 400 15px/1.5 var(--mono);
+    padding: 12px 14px 12px 18px; border-radius: 10px; margin: 0 0 10px;
+    max-width: 40em; overflow-x: auto;
+  }
+  .cmd code { flex: 1; white-space: pre; }
+  .cmd button {
+    flex: none; font: 500 13px/1 var(--body); color: var(--glass-sub);
+    background: transparent; border: 1px solid var(--glass-line); border-radius: 7px;
+    padding: 7px 10px; cursor: pointer;
+  }
+  .cmd button:hover { color: var(--glass-text); border-color: #4E5056; }
+
+  .needs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin: 0; }
+  .needs dt { font: 600 17px/1.3 var(--body); margin-bottom: 6px; }
+  .needs dd { margin: 0; color: var(--ink-soft); font-size: 16px; }
+
+  .how { max-width: 44em; color: var(--ink-soft); }
+  .how p { margin: 0 0 14px; }
+  .how strong { color: var(--ink); font-weight: 600; }
+
+  footer {
+    padding: 40px 0 220px; border-top: 1px solid var(--desk-deep);
+    font: 400 14px/1.6 var(--mono); color: var(--ink-soft);
+  }
+  footer a { color: var(--ink-soft); }
+
+  /* ---------- Живой виджет в углу ---------- */
+  .dock {
+    position: fixed; right: 16px; bottom: 16px; z-index: 10;
+    width: 340px; max-width: calc(100vw - 32px);
+    font-family: "Segoe UI", var(--body);
+    color: var(--glass-text);
+    transition: opacity .2s ease, transform .25s ease;
+  }
+  .dock[hidden] { display: block; opacity: 0; transform: translateY(12px); pointer-events: none; }
+  .panel {
+    background: rgba(26,27,30,.99); border: 1px solid var(--glass-line); border-radius: 14px;
+    box-shadow: 0 18px 40px -16px rgba(0,0,0,.55), 0 4px 10px -4px rgba(0,0,0,.25);
+    padding: 0 8px 8px;
+  }
+  .phead { display: flex; align-items: center; gap: 6px; height: 42px; padding: 0 4px 0 8px; border-bottom: 1px solid #2A2B2F; margin-bottom: 6px; }
+  .phead .t { font-weight: 600; font-size: 14px; }
+  .phead .n { color: var(--glass-sub); font-weight: 600; font-size: 14px; margin-right: auto; }
+  .ghost, .solid, .op {
+    font: 400 12px/1 "Segoe UI", var(--body); border-radius: 7px; cursor: pointer;
+    height: 26px; padding: 0 9px;
+  }
+  .ghost { background: transparent; border: 0; color: var(--glass-sub); }
+  .ghost:hover { background: #2C2D32; color: var(--glass-text); }
+  .solid { background: #36383D; border: 1px solid #4E5056; color: var(--glass-text); padding: 0 12px; }
+  .solid:hover { background: #46484E; }
+  .op { width: 26px; padding: 0; background: transparent; border: 0; color: var(--glass-sub); display: grid; place-items: center; position: relative; }
+  .op:hover, .op[aria-expanded="true"] { background: #2C2D32; color: var(--glass-text); }
+  .op svg { width: 14px; height: 14px; }
+  .op .tip {
+    position: absolute; bottom: calc(100% + 14px); left: 50%; transform: translateX(-50%);
+    white-space: nowrap; background: #2C2D32; border: 1px solid var(--glass-line); color: var(--glass-text);
+    font-size: 12px; padding: 6px 9px; border-radius: 8px; opacity: 0; pointer-events: none;
+    transition: opacity .15s ease .4s;
+  }
+  .op:hover .tip { opacity: 1; }
+  .op[aria-expanded="true"] .tip { opacity: 0; transition-delay: 0s; }
+
+  .slider {
+    position: absolute; bottom: calc(100% + 6px);
+    width: 44px; height: 150px; background: rgba(26,27,30,.99);
+    border: 1px solid var(--glass-line); border-radius: 12px;
+    display: flex; flex-direction: column; align-items: center; padding: 8px 0 12px;
+    box-shadow: 0 10px 24px -10px rgba(0,0,0,.5);
+  }
+  .slider[hidden] { display: none; }
+  .slider output { font-size: 11px; font-weight: 600; margin-bottom: 8px; }
+  .slider input {
+    writing-mode: vertical-lr; direction: rtl;
+    width: 16px; flex: 1; margin: 0; accent-color: #C8CAD0; cursor: pointer;
+  }
+
+  .rows {
+    list-style: none; margin: 0; padding: 0 0 0 0;
+    max-height: calc(4 * 56px + 3 * 6px); overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.3) transparent;
+    display: grid; gap: 6px;
+  }
+  .rows.fade-bottom { -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent); mask-image: linear-gradient(#000 calc(100% - 48px), transparent); }
+  .rows.fade-top { -webkit-mask-image: linear-gradient(transparent, #000 40px); mask-image: linear-gradient(transparent, #000 40px); }
+  .rows.fade-top.fade-bottom { -webkit-mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 48px), transparent); }
+  .row {
+    position: relative; height: 56px; border-radius: 10px; background: var(--glass-row);
+    display: flex; align-items: center; gap: 12px; padding: 0 12px; cursor: pointer;
+  }
+  .row.new { animation: arrive .35s ease; }
+  .row:hover { background: var(--glass-row-hover); }
+  .row .d { width: 22px; height: 22px; flex: none; }
+  .row .txt { min-width: 0; flex: 1; }
+  .row .tt { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .st { font-size: 11.5px; color: var(--glass-sub); }
+  .row .x {
+    width: 24px; height: 24px; border-radius: 50%; border: 0; background: transparent;
+    color: var(--glass-sub); font-size: 13px; cursor: pointer; opacity: 0; flex: none;
+  }
+  .row:hover .x, .row:focus-within .x { opacity: 1; }
+  .row .x:hover { background: rgba(255,255,255,.2); color: var(--glass-text); }
+  @keyframes arrive { from { opacity: 0; transform: translateY(-6px); } }
+
+  .note {
+    position: absolute; right: 0; bottom: calc(100% + 10px);
+    background: var(--ink); color: #fff; font: 400 13px/1.4 var(--body);
+    padding: 8px 12px; border-radius: 8px; opacity: 0; transition: opacity .2s ease; pointer-events: none;
+  }
+  .note.on { opacity: 1; }
+
+  .tray {
+    position: fixed; right: 16px; bottom: 16px; z-index: 9;
+    display: inline-flex; align-items: center; gap: 8px;
+    background: var(--glass); color: var(--glass-text); border: 0; border-radius: 999px;
+    font: 500 13px/1 var(--body); padding: 9px 14px 9px 10px; cursor: pointer;
+    box-shadow: 0 8px 20px -10px rgba(0,0,0,.5);
+  }
+  .tray[hidden] { display: none; }
+  .tray svg { width: 18px; height: 18px; }
+
+  /* ---------- Узкие экраны ---------- */
+  @media (max-width: 760px) {
+    body { font-size: 16px; }
+    .hero { padding: 48px 0 80px; }
+    .lede { font-size: 18px; }
+    .features, .needs { grid-template-columns: 1fr; }
+    .steps > li { grid-template-columns: 44px 1fr; }
+    .steps > li::before { font-size: 26px; }
+    .top nav a:not(.gh) { display: none; }
+    .rows { max-height: calc(3 * 56px + 2 * 6px); }
+    footer { padding-bottom: 300px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="done" viewBox="0 0 22 22">
+    <circle cx="11" cy="11" r="11" fill="#42322D"/>
+    <path d="M6.2 11.4l3.5 3.5 6.4-7" fill="none" stroke="#C48C76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+</svg>
+
+<div class="wrap">
+  <header class="top">
+    <a class="mark" href="#"><svg aria-hidden="true"><use href="#done"/></svg>donedock</a>
+    <nav>
+      <a href="#features">Что умеет</a>
+      <a href="#install">Установка</a>
+      <a class="gh" href="https://github.com/KotovDima1C/donedock">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Готово. <span class="quiet">Ждёт в&nbsp;углу.</span></h1>
+      <p class="lede">donedock для Claude Desktop на Windows. Пока вы в другом окне, он собирает сессии, которые закончили работу, в&nbsp;правый нижний угол экрана. Щелчок по строке открывает нужную сессию.</p>
+      <div class="cta">
+        <a class="btn" href="https://github.com/KotovDima1C/donedock/releases/latest/download/donedock-win-x64.zip">
+          <svg class="dot" aria-hidden="true"><use href="#done"/></svg>
+          Скачать для Windows
+        </a>
+        <small>Windows 10/11 · Claude Desktop<br>бесплатно, MIT</small>
+      </div>
+      <p class="look">↘ Живой пример — в&nbsp;правом нижнем углу этой страницы. Сессии будут заканчиваться, пока вы читаете.</p>
+    </section>
+
+    <section class="part" id="features">
+      <h2>Что умеет</h2>
+      <ul class="features">
+        <li>
+          <h3>Держит список, пока не разберёте</h3>
+          <p>Уведомление «задача завершена» исчезает за пару секунд. Строка в&nbsp;donedock висит, пока вы её не откроете.</p>
+        </li>
+        <li>
+          <h3>Щелчок открывает сессию</h3>
+          <p>Откроется та самая сессия в&nbsp;Claude Desktop, а строка уйдёт из списка. Крестик убирает строку без перехода.</p>
+        </li>
+        <li>
+          <h3>Ответили — строка исчезла сама</h3>
+          <p>Если вы ответили в&nbsp;сессии другим путём и она снова работает, donedock уберёт её без ваших действий.</p>
+        </li>
+        <li>
+          <h3>Скрыть до следующей</h3>
+          <p>Кнопка «скрыть» прячет панель, ничего не отмечая. Закончит работу новая сессия — панель вернётся.</p>
+        </li>
+        <li>
+          <h3>Прозрачность под ваш стол</h3>
+          <p>Кнопка ◐ открывает ползунок: от&nbsp;20 до&nbsp;100&nbsp;%. Значение запоминается.</p>
+        </li>
+        <li>
+          <h3>Не лезет под руку</h3>
+          <p>Не забирает фокус, не занимает место на панели задач, запускается вместе с&nbsp;Windows. Видно до&nbsp;четырёх строк, остальные — прокруткой.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="part" id="install">
+      <h2>Установка</h2>
+      <ol class="steps">
+        <li>
+          <div>
+            <h3>Скачайте и запустите виджет</h3>
+            <p>Распакуйте архив в&nbsp;любую папку и запустите <kbd>donedock.exe</kbd>. В трее появится значок с&nbsp;галочкой. В его меню включается запуск вместе с&nbsp;Windows.</p>
+            <p><a href="https://github.com/KotovDima1C/donedock/releases/latest/download/donedock-win-x64.zip">donedock-win-x64.zip</a></p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>Поставьте мод в&nbsp;Claude</h3>
+            <p>Мод замечает, какие сессии закончили работу. Выполните две команды в&nbsp;терминале:</p>
+            <div class="cmd"><code>claude plugin marketplace add KotovDima1C/donedock</code><button type="button" data-copy>Копировать</button></div>
+            <div class="cmd"><code>claude plugin install donedock@donedock</code><button type="button" data-copy>Копировать</button></div>
+            <p>Или попросите Claude в&nbsp;любой сессии: «установи плагин donedock из&nbsp;маркетплейса KotovDima1C/donedock».</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>Перезапустите сессии</h3>
+            <p>Новые сессии подхватят мод сами. Хватит одной открытой сессии с&nbsp;модом — он следит за&nbsp;всеми остальными.</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="part">
+      <h2>Что нужно</h2>
+      <dl class="needs">
+        <div><dt>Windows 10 или 11</dt><dd>Виджет — обычное окно Windows.</dd></div>
+        <div><dt>Claude Desktop</dt><dd>Вкладка Code. Сессии открываются по&nbsp;ссылкам <kbd>claude://</kbd>.</dd></div>
+        <div><dt>.NET 9 Desktop Runtime</dt><dd>Если его нет, Windows при первом запуске сама предложит скачать.</dd></div>
+      </dl>
+    </section>
+
+    <section class="part">
+      <h2>Как устроено</h2>
+      <div class="how">
+        <p><strong>Мод внутри Claude</strong> раз в&nbsp;8&nbsp;секунд смотрит список сессий. Сессия была «в работе» и перестала — значит, закончила. Мод записывает её в&nbsp;файл на&nbsp;вашем компьютере.</p>
+        <p><strong>Виджет</strong> читает этот файл и рисует панель. Всё остаётся у вас: в&nbsp;сеть ни мод, ни виджет ничего не отправляют.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    donedock · MIT · <a href="https://github.com/KotovDima1C/donedock">github.com/KotovDima1C/donedock</a>
+  </footer>
+</div>
+
+<!-- Живой виджет: сессии «заканчиваются», пока вы читаете. -->
+<aside class="dock" id="dock" aria-label="Пример виджета donedock" hidden>
+  <div class="note" id="note" role="status"></div>
+  <div class="panel" id="panel">
+    <div class="phead">
+      <span class="t">Готово</span><span class="n" id="count">0</span>
+      <button type="button" class="op" id="op" aria-expanded="false" aria-label="Прозрачность виджета">
+        <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 1a6 6 0 0 0 0 12z" fill="currentColor"/></svg>
+        <span class="tip">Прозрачность виджета</span>
+      </button>
+      <div class="slider" id="slider" hidden>
+        <output id="opv">100%</output>
+        <input type="range" id="opr" min="20" max="100" step="1" value="100" aria-label="Прозрачность, %">
+      </div>
+      <button type="button" class="ghost" id="clear">очистить</button>
+      <button type="button" class="solid" id="hide">скрыть</button>
+    </div>
+    <ul class="rows" id="rows"></ul>
+  </div>
+</aside>
+<button type="button" class="tray" id="tray" hidden>
+  <svg aria-hidden="true"><use href="#done"/></svg>Показать donedock
+</button>
+
+<script>
+(() => {
+  const queue = [
+    ["Тесты для модуля оплаты", 34],
+    ["Перевод README на английский", 12],
+    ["Разбор логов прод-сервера", 0],
+    ["Рефакторинг формы заказа", 0],
+    ["Миграция на новую схему БД", 0],
+    ["Ревью ветки с поиском", 0],
+    ["Отчёт по остаткам склада", 0],
+  ];
+  const dock = document.getElementById("dock");
+  const panel = document.getElementById("panel");
+  const rows = document.getElementById("rows");
+  const count = document.getElementById("count");
+  const note = document.getElementById("note");
+  const tray = document.getElementById("tray");
+  const op = document.getElementById("op");
+  const slider = document.getElementById("slider");
+  const opr = document.getElementById("opr");
+  const opv = document.getElementById("opv");
+  let items = []; // новые первыми
+  let hiddenByUser = false;
+
+  const ago = t => {
+    const m = Math.floor((Date.now() - t) / 60000);
+    if (m < 1) return "только что";
+    if (m < 60) return m + " мин назад";
+    return Math.floor(m / 60) + " ч назад";
+  };
+
+  function render() {
+    count.textContent = items.length;
+    rows.replaceChildren(...items.map(it => {
+      const li = document.createElement("li");
+      li.className = it.fresh ? "row new" : "row";
+      it.fresh = false; // анимация — только при появлении
+      li.tabIndex = 0;
+      li.innerHTML = '<svg class="d" aria-hidden="true"><use href="#done"/></svg>' +
+        '<div class="txt"><div class="tt"></div><div class="st"></div></div>' +
+        '<button type="button" class="x" aria-label="Убрать без перехода">✕</button>';
+      li.querySelector(".tt").textContent = it.title;
+      li.querySelector(".st").textContent = "закончила " + ago(it.at);
+      li.addEventListener("click", e => {
+        const viaX = e.target.closest(".x");
+        remove(it);
+        say(viaX ? "Убрано без перехода" : "Здесь открылась бы сессия «" + it.title + "»");
+      });
+      li.addEventListener("keydown", e => { if (e.key === "Enter") li.click(); });
+      return li;
+    }));
+    const show = items.length > 0 && !hiddenByUser;
+    dock.hidden = !show;
+    tray.hidden = !(hiddenByUser && items.length > 0);
+    fade();
+  }
+
+  function fade() {
+    const more = rows.scrollHeight - rows.clientHeight;
+    rows.classList.toggle("fade-top", rows.scrollTop > 2);
+    rows.classList.toggle("fade-bottom", more > 2 && rows.scrollTop < more - 2);
+  }
+  rows.addEventListener("scroll", fade);
+
+  function remove(it) { items = items.filter(x => x !== it); render(); }
+
+  let noteTimer;
+  function say(text) {
+    note.textContent = text;
+    note.classList.add("on");
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => note.classList.remove("on"), 1800);
+  }
+
+  function finish() {
+    const next = queue.shift();
+    if (!next) return;
+    items.unshift({ title: next[0], at: Date.now() - next[1] * 60000, fresh: true });
+    hiddenByUser = false; // закончила новая — показаться снова
+    rows.scrollTop = 0;
+    render();
+  }
+
+  document.getElementById("clear").addEventListener("click", () => { items = []; render(); });
+  document.getElementById("hide").addEventListener("click", () => { hiddenByUser = true; slider.hidden = true; op.setAttribute("aria-expanded", "false"); render(); });
+  tray.addEventListener("click", () => { hiddenByUser = false; render(); });
+
+  op.addEventListener("click", () => {
+    slider.hidden = !slider.hidden;
+    op.setAttribute("aria-expanded", String(!slider.hidden));
+    slider.style.left = (op.offsetLeft + op.offsetWidth / 2 - 22) + "px";
+  });
+  opr.addEventListener("input", () => {
+    opv.textContent = opr.value + "%";
+    panel.style.opacity = slider.style.opacity = "";
+    dock.style.opacity = opr.value / 100;
+  });
+  document.addEventListener("click", e => {
+    if (!slider.hidden && !e.target.closest("#slider, #op")) { slider.hidden = true; op.setAttribute("aria-expanded", "false"); }
+  });
+
+  // Две сессии уже закончили, остальные — пока вы читаете.
+  finish(); finish();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const timer = setInterval(() => { if (!queue.length) clearInterval(timer); else finish(); }, reduced ? 9000 : 6000);
+  setInterval(render, 30000); // обновить «N мин назад»
+
+  document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = "Скопировано"; }
+    catch { b.textContent = "Не вышло"; }
+    setTimeout(() => (b.textContent = "Копировать"), 1500);
+  }));
+})();
+</script>
+</body>
+</html>

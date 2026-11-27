@@ -28,7 +28,7 @@
 ## Зависимости
 
 - **Мод:** без npm-пакетов. Нужен Claude Desktop (вкладка Code): только там есть инструмент `mcp__ccd_session_mgmt__list_sessions` и ссылки `claude://`.
-- **Виджет:** без NuGet-пакетов, только стандартные .NET 9 + WinForms + WinAPI (`UpdateLayeredWindow`). Сборка не самодостаточная: на машине нужен .NET 9 Desktop Runtime (Windows сама предложит его скачать при первом запуске).
+- **Виджет:** без NuGet-пакетов, только стандартные .NET 9 + WinForms + WinAPI (`UpdateLayeredWindow`). Для себя собирается без среды (нужен .NET 9 Desktop Runtime); релиз — один exe ~48 МБ со средой внутри (`release.ps1`), пользователю ничего ставить не нужно.
 - **Связь мода и виджета** — файл `~/.claude/plugins/store/donedock_*.json`. Это внутреннее устройство `$.store`, а не публичный API: если Claude поменяет место хранения, виджет перестанет видеть список.
 
 ## Файлы
@@ -39,6 +39,7 @@
 - `widget/` — окно: `Program.cs` (трей, автозапуск), `DockForm.cs` (отрисовка, клики, прозрачность), `Store.cs` (чтение файла мода)
 - `docs/index.html` — страница проекта для GitHub Pages: описание, установка, кнопка «Скачать» и живой пример виджета в углу. Кнопка ведёт на `releases/latest/download/donedock-win-x64.zip` — заработает, когда появится репозиторий и релиз.
 - `tools/og/` — баннер превью ссылки (Telegram, VK): `og.html` 1200×630, `render.ps1` рисует его через Edge в `docs/og.png`
+- `release.ps1` — архив релиза в `dist/`; `docs/release-readme.txt` — README внутри архива
 - `LICENSE` — MIT
 
 ## Запуск
@@ -80,3 +81,11 @@ claude plugin install donedock@donedock
 ```powershell
 Get-Process donedock -ErrorAction SilentlyContinue | Stop-Process -Force; dotnet publish C:\AI\Projects\donedock\widget -c Release -o "$env:LOCALAPPDATA\Programs\donedock"; Start-Process "$env:LOCALAPPDATA\Programs\donedock\donedock.exe"
 ```
+
+## Релиз
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\AI\Projects\donedockelease.ps1
+```
+
+Затем `gh release create v<версия>` с обоими архивами из `dist/`: с версией в имени и `donedock-win-x64.zip` — на него ведёт кнопка «Скачать» на сайте.

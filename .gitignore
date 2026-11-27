@@ -4,3 +4,4 @@ _notes/
 *.log
 bin/
 obj/
+dist/

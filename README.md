@@ -49,7 +49,22 @@ Start-Process C:\AI\Projects\donedock\widget\bin\Release\net9.0-windows\win-x64\
 claude plugin validate C:\AI\Projects\donedock
 ```
 
-## Что дальше
+## Установка (сделано 2026-11-27)
 
-- Установить мод во все сессии через локальный marketplace, как `tickturn` и `draftdrawer`.
-- Положить виджет в `%LOCALAPPDATA%\Programs\donedock` и включить автозапуск.
+Мод — из локального marketplace, читается прямо из этой папки:
+
+```powershell
+claude plugin marketplace add C:\AI\Projects\donedock
+```
+
+```powershell
+claude plugin install donedock@donedock
+```
+
+Новые сессии подхватывают мод при старте; уже открытые — после перезапуска.
+
+Виджет — в `%LOCALAPPDATA%\Programs\donedock`, автозапуск через `HKCU\...\Run\donedock`. Обновить после правок:
+
+```powershell
+Get-Process donedock -ErrorAction SilentlyContinue | Stop-Process -Force; dotnet publish C:\AI\Projects\donedock\widget -c Release -o "$env:LOCALAPPDATA\Programs\donedock"; Start-Process "$env:LOCALAPPDATA\Programs\donedock\donedock.exe"
+```

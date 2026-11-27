@@ -7,33 +7,41 @@ using System.Runtime.InteropServices;
 namespace DoneDock;
 
 /// <summary>
-/// Прозрачное окно поверх всех: стопка карточек в правом нижнем углу,
-/// новые снизу, список растёт вверх. Рисуется целиком в ARGB-картинку и
+/// Окно поверх всех в правом нижнем углу: одна тёмная панель «Готово»,
+/// внутри — строки завершённых сессий, новые сверху. Видно до 4 строк;
+/// если их больше — список крутится колесом, а край, за которым ещё есть
+/// строки, плавно растворяется. Рисуется целиком в ARGB-картинку и
 /// отдаётся Windows через UpdateLayeredWindow — так углы и тень мягкие.
 /// </summary>
 public sealed class DockForm : Form
 {
-    const int MaxCards = 6;
+    const int MaxRows = 4;
 
-    // Палитра: тёмные карточки, акцент — терракота Claude.
-    static readonly Color CardBg = Color.FromArgb(246, 32, 33, 36);
-    static readonly Color CardHover = Color.FromArgb(250, 44, 45, 49);
-    static readonly Color CardBorder = Color.FromArgb(255, 58, 59, 63);
+    // Палитра: тёмная панель, строки чуть светлее, акцент — терракота Claude.
+    static readonly Color PanelBg = Color.FromArgb(252, 26, 27, 30);
+    static readonly Color PanelBorder = Color.FromArgb(255, 54, 55, 60);
+    static readonly Color RowBg = Color.FromArgb(255, 36, 37, 41);
+    static readonly Color RowHover = Color.FromArgb(255, 47, 48, 53);
     static readonly Color TitleColor = Color.FromArgb(255, 238, 238, 238);
-    static readonly Color SubColor = Color.FromArgb(255, 150, 154, 160);
+    static readonly Color SubColor = Color.FromArgb(255, 145, 149, 156);
     static readonly Color Accent = Color.FromArgb(255, 217, 119, 87);
-    static readonly Color CloseHover = Color.FromArgb(255, 220, 220, 220);
+    static readonly Color CloseHover = Color.FromArgb(255, 225, 225, 225);
 
     readonly Store _store = new();
     readonly System.Windows.Forms.Timer _poll = new() { Interval = 1500 };
     readonly System.Windows.Forms.Timer _tick = new() { Interval = 30_000 };
-    List<DoneEntry> _entries = new();
+    List<DoneEntry> _entries = new(); // новые первыми
     bool _isHiddenByUser;
+    HashSet<string> _seenWhenHidden = new(); // что было в списке, когда нажали «скрыть»
+    int _scroll; // сдвиг списка в пикселях
 
     /// <summary>Что где нарисовано — для кликов и наведения.</summary>
-    readonly List<(Rectangle Card, Rectangle Close, DoneEntry Entry)> _hits = new();
-    Rectangle _clearAll;
-    string? _hover; // id карточки, "close:id" или "clear"
+    readonly List<(Rectangle Row, Rectangle Close, DoneEntry Entry)> _hits = new();
+    Rectangle _clearBtn, _hideBtn, _viewport;
+    string? _hover; // id строки, "close:id", "clear" или "hide"
+
+    /// <summary>Пользователь скрыл или виджет сам показался снова.</summary>
+    public event EventHandler? HiddenChanged;
 
     float S => DeviceDpi / 96f;
     int Px(float v) => (int)Math.Round(v * S);
@@ -71,22 +79,48 @@ public sealed class DockForm : Form
         Refresh(true);
     }
 
+    /// <summary>
+    /// Скрыт кнопкой «скрыть» или из трея. Сам снимается, как только
+    /// закончит работу ещё одна сессия.
+    /// </summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool IsHiddenByUser
     {
         get => _isHiddenByUser;
-        set { _isHiddenByUser = value; Redraw(); }
+        set
+        {
+            if (_isHiddenByUser == value) return;
+            _isHiddenByUser = value;
+            if (value) _seenWhenHidden = _entries.Select(Key).ToHashSet();
+            _hover = null;
+            Redraw();
+            HiddenChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
-    public int Count => _entries.Count;
+    static string Key(DoneEntry e) => e.Id + "@" + e.FinishedRaw;
 
     /// <summary>--snapshot файл.png: нарисовать один раз в файл и выйти (для проверки вида).</summary>
     public static string? SnapshotPath;
+    /// <summary>Для снимка: какую строку показать «под мышью» и насколько прокрутить.</summary>
+    public static int SnapshotHoverRow = -1, SnapshotScroll;
 
     public void Refresh(bool force)
     {
         if (!force && !_store.HasChanged()) return;
-        _entries = _store.Load();
+        _entries = _store.Load().OrderByDescending(x => x.FinishedAt).ToList();
+        if (SnapshotPath != null)
+        {
+            _scroll = Px(SnapshotScroll);
+            if (SnapshotHoverRow >= 0 && SnapshotHoverRow < _entries.Count) _hover = _entries[SnapshotHoverRow].Id;
+        }
+        // Пока скрыт — показаться снова, если закончила новая сессия.
+        if (_isHiddenByUser && _entries.Any(e => !_seenWhenHidden.Contains(Key(e))))
+        {
+            _isHiddenByUser = false;
+            _scroll = 0; // новая — сверху, её и показать
+            HiddenChanged?.Invoke(this, EventArgs.Empty);
+        }
         Redraw();
     }
 
@@ -107,12 +141,20 @@ public sealed class DockForm : Form
             return;
         }
 
-        var shown = _entries.TakeLast(MaxCards).ToList();
-        int width = Px(340), cardH = Px(58), gap = Px(8), pad = Px(14); // pad — место под тень
-        int headerH = Px(28);
-        int height = pad * 2 + headerH + shown.Count * cardH + (shown.Count - 1) * gap;
+        int shadow = Px(16);               // поле под тень вокруг панели
+        int width = Px(340);               // ширина панели
+        int inset = Px(8);                 // отступ строк от края панели
+        int headerH = Px(42);
+        int rowH = Px(56), gap = Px(6);
+        int n = _entries.Count;
+        int visible = Math.Min(n, MaxRows);
+        int viewH = visible * rowH + (visible - 1) * gap;
+        int contentH = n * rowH + (n - 1) * gap;
+        int maxScroll = Math.Max(0, contentH - viewH);
+        _scroll = Math.Clamp(_scroll, 0, maxScroll);
+        int panelH = headerH + viewH + inset;
 
-        using var bmp = new Bitmap(width + pad * 2, height, PixelFormat.Format32bppArgb);
+        using var bmp = new Bitmap(width + shadow * 2, panelH + shadow * 2, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -120,102 +162,213 @@ public sealed class DockForm : Form
             g.Clear(Color.Transparent);
             _hits.Clear();
 
-            using var titleFont = F("Segoe UI Semibold", 10f);
-            using var subFont = F("Segoe UI", 8.5f);
-            using var headFont = F("Segoe UI Semibold", 8.5f);
-
-            // Заголовок-«таблетка»: Готово · N и «скрыть всё».
-            var more = _entries.Count - shown.Count;
-            var head = more > 0 ? $"Готово · {_entries.Count}  (ещё {more} выше)" : $"Готово · {_entries.Count}";
-            var headSize = g.MeasureString(head, headFont);
-            var clearText = "очистить";
-            var clearSize = g.MeasureString(clearText, headFont);
-            int hy = pad;
-            var pill = new RectangleF(pad + width - headSize.Width - clearSize.Width - Px(30), hy, headSize.Width + clearSize.Width + Px(30), headerH - Px(6));
-            using (var path = Round(pill, pill.Height / 2))
+            var panel = new Rectangle(shadow, shadow, width, panelH);
+            DrawShadow(g, panel, Px(14), shadow);
+            using (var path = Round(panel, Px(14)))
             {
-                using var b = new SolidBrush(Color.FromArgb(235, 32, 33, 36));
+                using var b = new SolidBrush(PanelBg);
                 g.FillPath(b, path);
-                using var p = new Pen(CardBorder, 1);
+                using var p = new Pen(PanelBorder, 1);
                 g.DrawPath(p, path);
             }
-            using (var b = new SolidBrush(TitleColor))
-                g.DrawString(head, headFont, b, pill.X + Px(10), pill.Y + (pill.Height - headSize.Height) / 2);
-            _clearAll = Rectangle.Round(new RectangleF(pill.Right - clearSize.Width - Px(10), pill.Y, clearSize.Width + Px(10), pill.Height));
-            using (var b = new SolidBrush(_hover == "clear" ? Accent : SubColor))
-                g.DrawString(clearText, headFont, b, _clearAll.X, pill.Y + (pill.Height - clearSize.Height) / 2);
 
-            // Карточки: новые снизу.
-            var now = DateTimeOffset.Now;
-            int y = pad + headerH;
-            foreach (var entry in shown)
+            DrawHeader(g, panel, headerH, n);
+
+            // Список: рисуем в отдельную картинку, чтобы растворить края.
+            _viewport = new Rectangle(panel.X + inset, panel.Y + headerH, width - inset * 2, viewH);
+            bool hasScroll = maxScroll > 0;
+            int rowW = _viewport.Width - (hasScroll ? Px(8) : 0); // справа место под полоску прокрутки
+            using (var list = new Bitmap(_viewport.Width, _viewport.Height, PixelFormat.Format32bppArgb))
             {
-                var card = new Rectangle(pad, y, width, cardH);
-                DrawShadow(g, card, Px(10));
-                bool hover = _hover == entry.Id || _hover == "close:" + entry.Id;
-                using (var path = Round(card, Px(10)))
+                using (var lg = Graphics.FromImage(list))
                 {
-                    using var b = new SolidBrush(hover ? CardHover : CardBg);
-                    g.FillPath(b, path);
-                    using var p = new Pen(CardBorder, 1);
-                    g.DrawPath(p, path);
-                }
-
-                // Значок «готово»: кружок с галочкой.
-                int r = Px(22);
-                var dot = new Rectangle(card.X + Px(14), card.Y + (cardH - r) / 2, r, r);
-                using (var b = new SolidBrush(Accent)) g.FillEllipse(b, dot);
-                using (var p = new Pen(Color.White, Px(2)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                    g.DrawLines(p, new[]
+                    lg.SmoothingMode = SmoothingMode.AntiAlias;
+                    lg.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    lg.Clear(Color.Transparent);
+                    var now = DateTimeOffset.Now;
+                    for (int i = 0; i < n; i++)
                     {
-                        new PointF(dot.X + r * 0.28f, dot.Y + r * 0.52f),
-                        new PointF(dot.X + r * 0.44f, dot.Y + r * 0.68f),
-                        new PointF(dot.X + r * 0.73f, dot.Y + r * 0.36f),
-                    });
-
-                // Текст.
-                int tx = dot.Right + Px(12);
-                var close = new Rectangle(card.Right - Px(30), card.Y + (cardH - Px(22)) / 2, Px(22), Px(22));
-                var textW = close.X - tx - Px(6);
-                using var fmt = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter };
-                using (var b = new SolidBrush(TitleColor))
-                    g.DrawString(entry.Title, titleFont, b, new RectangleF(tx, card.Y + Px(10), textW, Px(20)), fmt);
-                using (var b = new SolidBrush(SubColor))
-                    g.DrawString("закончила " + Ago(entry.FinishedAt, now), subFont, b, new RectangleF(tx, card.Y + Px(31), textW, Px(18)), fmt);
-
-                // Крестик — только при наведении на карточку.
-                if (hover)
-                {
-                    if (_hover == "close:" + entry.Id)
-                        using (var b = new SolidBrush(Color.FromArgb(60, 255, 255, 255))) g.FillEllipse(b, close);
-                    using var p = new Pen(_hover == "close:" + entry.Id ? CloseHover : SubColor, Px(1.5f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-                    int c = Px(7);
-                    var cx = close.X + close.Width / 2f; var cy = close.Y + close.Height / 2f;
-                    g.DrawLine(p, cx - c / 2f, cy - c / 2f, cx + c / 2f, cy + c / 2f);
-                    g.DrawLine(p, cx + c / 2f, cy - c / 2f, cx - c / 2f, cy + c / 2f);
+                        int y = i * (rowH + gap) - _scroll;
+                        if (y + rowH <= 0 || y >= viewH) continue;
+                        var row = new Rectangle(0, y, rowW, rowH);
+                        var close = DrawRow(lg, row, _entries[i], now);
+                        // В координатах окна и только видимая часть.
+                        var rowOnScreen = Rectangle.Intersect(Offset(row), _viewport);
+                        _hits.Add((rowOnScreen, Offset(close), _entries[i]));
+                    }
                 }
-
-                _hits.Add((card, close, entry));
-                y += cardH + gap;
+                if (hasScroll)
+                {
+                    int fade = (int)(rowH * 0.85);
+                    FadeEdges(list, top: _scroll > 0 ? Math.Min(fade, _scroll + Px(12)) : 0,
+                                    bottom: _scroll < maxScroll ? Math.Min(fade, maxScroll - _scroll + Px(12)) : 0);
+                }
+                g.DrawImageUnscaled(list, _viewport.X, _viewport.Y);
             }
+
+            if (hasScroll) DrawScrollbar(g, viewH, contentH, maxScroll);
         }
 
         if (SnapshotPath != null) { bmp.Save(SnapshotPath); Application.Exit(); return; }
 
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromPoint(Cursor.Position).WorkingArea;
-        var pos = new Point(area.Right - bmp.Width - Px(6), area.Bottom - bmp.Height - Px(6));
-        if (!Visible) { Show(); }
+        var pos = new Point(area.Right - bmp.Width, area.Bottom - bmp.Height);
+        if (!Visible) Show();
         Native.Apply(this, bmp, pos);
     }
 
-    void DrawShadow(Graphics g, Rectangle card, int radius)
+    Rectangle Offset(Rectangle r) { r.Offset(_viewport.Location); return r; }
+
+    void DrawHeader(Graphics g, Rectangle panel, int headerH, int n)
     {
-        for (int i = 1; i <= 6; i++)
+        using var headFont = F("Segoe UI Semibold", 10.5f);
+        using var countFont = F("Segoe UI Semibold", 8f);
+        using var linkFont = F("Segoe UI", 9f);
+
+        int x = panel.X + Px(16);
+        int cy = panel.Y + headerH / 2;
+        const string head = "Готово";
+        var headSize = g.MeasureString(head, headFont);
+        using (var b = new SolidBrush(TitleColor))
+            g.DrawString(head, headFont, b, x, cy - headSize.Height / 2);
+
+        // Счётчик — терракотовая «таблетка».
+        var count = n.ToString();
+        var cs = g.MeasureString(count, countFont);
+        float pw = Math.Max(cs.Width + Px(8), Px(20)), ph = Px(18);
+        var pill = new RectangleF(x + headSize.Width + Px(4), cy - ph / 2, pw, ph);
+        using (var path = Round(pill, ph / 2))
+        using (var b = new SolidBrush(Accent))
+            g.FillPath(b, path);
+        using (var b = new SolidBrush(Color.White))
+            g.DrawString(count, countFont, b, pill.X + (pw - cs.Width) / 2, pill.Y + (ph - cs.Height) / 2);
+
+        // Справа: «очистить» и «скрыть».
+        float right = panel.Right - Px(12);
+        _hideBtn = LinkButton(g, "скрыть", linkFont, ref right, cy, _hover == "hide");
+        right -= Px(4);
+        _clearBtn = LinkButton(g, "очистить", linkFont, ref right, cy, _hover == "clear");
+
+        // Тонкая линия под шапкой.
+        using var line = new Pen(Color.FromArgb(255, 42, 43, 47), 1);
+        g.DrawLine(line, panel.X + Px(12), panel.Y + headerH - Px(6), panel.Right - Px(12), panel.Y + headerH - Px(6));
+    }
+
+    /// <summary>Текстовая кнопка, прижатая правым краем к right; right сдвигается влево.</summary>
+    Rectangle LinkButton(Graphics g, string text, Font font, ref float right, int cy, bool hover)
+    {
+        var size = g.MeasureString(text, font);
+        var r = new RectangleF(right - size.Width - Px(12), cy - Px(12), size.Width + Px(12), Px(24));
+        if (hover)
         {
-            var r = Rectangle.Inflate(card, i, i);
-            r.Offset(0, Px(2));
-            using var path = Round(r, radius + i);
-            using var b = new SolidBrush(Color.FromArgb(14 - i * 2, 0, 0, 0));
+            using var path = Round(r, Px(6));
+            using var b = new SolidBrush(Color.FromArgb(255, 44, 45, 50));
+            g.FillPath(b, path);
+        }
+        using (var b = new SolidBrush(hover ? TitleColor : SubColor))
+            g.DrawString(text, font, b, r.X + (r.Width - size.Width) / 2, cy - size.Height / 2);
+        right = r.X;
+        return Rectangle.Round(r);
+    }
+
+    /// <summary>Строка списка; возвращает место крестика.</summary>
+    Rectangle DrawRow(Graphics g, Rectangle row, DoneEntry entry, DateTimeOffset now)
+    {
+        bool hover = _hover == entry.Id || _hover == "close:" + entry.Id;
+        using (var path = Round(row, Px(10)))
+        using (var b = new SolidBrush(hover ? RowHover : RowBg))
+            g.FillPath(b, path);
+
+        // Значок «готово»: кружок с галочкой.
+        int r = Px(22);
+        var dot = new Rectangle(row.X + Px(12), row.Y + (row.Height - r) / 2, r, r);
+        using (var b = new SolidBrush(Accent)) g.FillEllipse(b, dot);
+        using (var p = new Pen(Color.White, Px(2)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            g.DrawLines(p, new[]
+            {
+                new PointF(dot.X + r * 0.28f, dot.Y + r * 0.52f),
+                new PointF(dot.X + r * 0.44f, dot.Y + r * 0.68f),
+                new PointF(dot.X + r * 0.73f, dot.Y + r * 0.36f),
+            });
+
+        using var titleFont = F("Segoe UI Semibold", 10f);
+        using var subFont = F("Segoe UI", 8.5f);
+        int tx = dot.Right + Px(12);
+        var close = new Rectangle(row.Right - Px(32), row.Y + (row.Height - Px(24)) / 2, Px(24), Px(24));
+        var textW = (hover ? close.X : row.Right - Px(8)) - tx - Px(4);
+        using var fmt = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter };
+        using (var b = new SolidBrush(TitleColor))
+            g.DrawString(entry.Title, titleFont, b, new RectangleF(tx, row.Y + Px(9), textW, Px(20)), fmt);
+        using (var b = new SolidBrush(SubColor))
+            g.DrawString("закончила " + Ago(entry.FinishedAt, now), subFont, b, new RectangleF(tx, row.Y + Px(30), textW, Px(18)), fmt);
+
+        // Крестик — только при наведении на строку.
+        if (hover)
+        {
+            bool onClose = _hover == "close:" + entry.Id;
+            if (onClose)
+                using (var b = new SolidBrush(Color.FromArgb(50, 255, 255, 255))) g.FillEllipse(b, close);
+            using var p = new Pen(onClose ? CloseHover : SubColor, Px(1.5f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            float c = Px(7), cx = close.X + close.Width / 2f, cy = close.Y + close.Height / 2f;
+            g.DrawLine(p, cx - c / 2, cy - c / 2, cx + c / 2, cy + c / 2);
+            g.DrawLine(p, cx + c / 2, cy - c / 2, cx - c / 2, cy + c / 2);
+        }
+        return close;
+    }
+
+    void DrawScrollbar(Graphics g, int viewH, int contentH, int maxScroll)
+    {
+        float trackX = _viewport.Right - Px(3);
+        float thumbH = Math.Max(Px(24), viewH * (float)viewH / contentH);
+        float thumbY = _viewport.Y + (viewH - thumbH) * _scroll / maxScroll;
+        using var p = new Pen(Color.FromArgb(_hover != null ? 110 : 70, 255, 255, 255), Px(3)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(p, trackX, thumbY + Px(2), trackX, thumbY + thumbH - Px(2));
+    }
+
+    /// <summary>
+    /// Растворить край списка: сверху/снизу прозрачность плавно растёт до нуля —
+    /// видно, что за краем есть ещё строки.
+    /// </summary>
+    static void FadeEdges(Bitmap bmp, int top, int bottom)
+    {
+        if (top <= 0 && bottom <= 0) return;
+        var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+        var data = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+        try
+        {
+            var buf = new byte[data.Stride * data.Height];
+            Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+            for (int y = 0; y < bmp.Height; y++)
+            {
+                float k = 1f;
+                if (top > 0 && y < top) k = Math.Min(k, Ease((y + 0.5f) / top));
+                int fromBottom = bmp.Height - 1 - y;
+                if (bottom > 0 && fromBottom < bottom) k = Math.Min(k, Ease((fromBottom + 0.5f) / bottom));
+                if (k >= 1f) continue;
+                int line = y * data.Stride;
+                for (int x = 0; x < bmp.Width; x++)
+                {
+                    int a = line + x * 4 + 3;
+                    buf[a] = (byte)(buf[a] * k);
+                }
+            }
+            Marshal.Copy(buf, 0, data.Scan0, buf.Length);
+        }
+        finally { bmp.UnlockBits(data); }
+    }
+
+    /// <summary>Мягкая кривая: верх строки читается, к краю — в ноль.</summary>
+    static float Ease(float t) => t * t * (3 - 2 * t);
+
+    void DrawShadow(Graphics g, Rectangle r, int radius, int size)
+    {
+        int steps = Math.Max(6, size - Px(4));
+        for (int i = steps; i >= 1; i--)
+        {
+            var s = Rectangle.Inflate(r, i, i);
+            s.Offset(0, Px(3));
+            using var path = Round(s, radius + i);
+            using var b = new SolidBrush(Color.FromArgb((int)(5 * (1 - i / (float)(steps + 1)) + 1), 0, 0, 0));
             g.FillPath(b, path);
         }
     }
@@ -247,13 +400,19 @@ public sealed class DockForm : Form
 
     // ---------- Мышь ----------
 
+    string? HitTest(Point pt)
+    {
+        if (_hideBtn.Contains(pt)) return "hide";
+        if (_clearBtn.Contains(pt)) return "clear";
+        foreach (var (row, close, entry) in _hits)
+            if (row.Contains(pt)) return close.Contains(pt) && _viewport.Contains(pt) ? "close:" + entry.Id : entry.Id;
+        return null;
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        string? hover = null;
-        if (_clearAll.Contains(e.Location)) hover = "clear";
-        foreach (var (card, close, entry) in _hits)
-            if (card.Contains(e.Location)) hover = close.Contains(e.Location) ? "close:" + entry.Id : entry.Id;
+        var hover = HitTest(e.Location);
         Cursor = hover == null ? Cursors.Default : Cursors.Hand;
         if (hover != _hover) { _hover = hover; Redraw(); }
     }
@@ -264,24 +423,51 @@ public sealed class DockForm : Form
         if (_hover != null) { _hover = null; Redraw(); }
     }
 
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        int step = Px(56 + 6) * e.Delta / 120 / 2; // полстроки за щелчок колеса
+        int before = _scroll;
+        _scroll -= step;
+        Redraw(); // Redraw сам ограничит сдвиг
+        if (_scroll != before) { _hover = HitTest(PointToClient(Cursor.Position)); Redraw(); }
+    }
+
+    // Колесо приходит окну под мышью, даже неактивному (Windows 10+).
+    protected override void WndProc(ref Message m)
+    {
+        const int WM_MOUSEWHEEL = 0x020A;
+        if (m.Msg == WM_MOUSEWHEEL)
+        {
+            int delta = (short)((long)m.WParam >> 16);
+            var pt = PointToClient(Cursor.Position);
+            OnMouseWheel(new MouseEventArgs(MouseButtons.None, 0, pt.X, pt.Y, delta));
+            m.Result = IntPtr.Zero;
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
         if (e.Button != MouseButtons.Left) return;
-        if (_clearAll.Contains(e.Location)) { DismissAll(); return; }
-        foreach (var (card, close, entry) in _hits)
+        var hit = HitTest(e.Location);
+        if (hit == null) return;
+        if (hit == "hide") { IsHiddenByUser = true; return; }
+        if (hit == "clear") { DismissAll(); return; }
+
+        var id = hit.StartsWith("close:") ? hit[6..] : hit;
+        var entry = _entries.FirstOrDefault(x => x.Id == id);
+        if (entry == null) return;
+        _store.Dismiss([entry]);
+        if (!hit.StartsWith("close:") && entry.Link.Length > 0)
         {
-            if (!card.Contains(e.Location)) continue;
-            _store.Dismiss([entry]);
-            if (!close.Contains(e.Location) && entry.Link.Length > 0)
-            {
-                try { Process.Start(new ProcessStartInfo(entry.Link) { UseShellExecute = true }); }
-                catch { /* ссылка не открылась — строку всё равно убрали */ }
-            }
-            _hover = null;
-            Refresh(true);
-            return;
+            try { Process.Start(new ProcessStartInfo(entry.Link) { UseShellExecute = true }); }
+            catch { /* ссылка не открылась — строку всё равно убрали */ }
         }
+        _hover = null;
+        Refresh(true);
     }
 
     protected override void Dispose(bool disposing)

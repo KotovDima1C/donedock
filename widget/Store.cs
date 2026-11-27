@@ -11,8 +11,9 @@ public sealed record DoneEntry(string Id, string Title, string Link, DateTimeOff
 /// </summary>
 public sealed class Store
 {
-    static readonly string StoreDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "plugins", "store");
+    // DONEDOCK_STORE — подменить папку (для снимков с тестовыми данными).
+    static readonly string StoreDir = Environment.GetEnvironmentVariable("DONEDOCK_STORE") is { Length: > 0 } dir ? dir
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "plugins", "store");
 
     static readonly string OwnDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "donedock");

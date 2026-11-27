@@ -11,10 +11,13 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
-        if (args.Length == 2 && args[0] == "--snapshot")
+        // --snapshot файл.png [строка-под-мышью] [прокрутка-px]
+        if (args.Length >= 2 && args[0] == "--snapshot")
         {
             ApplicationConfiguration.Initialize();
             DockForm.SnapshotPath = args[1];
+            if (args.Length >= 3) DockForm.SnapshotHoverRow = int.Parse(args[2]);
+            if (args.Length >= 4) DockForm.SnapshotScroll = int.Parse(args[3]);
             _ = new DockForm().Handle;
             Application.Run();
             return;
@@ -32,6 +35,8 @@ static class Program
         var menu = new ContextMenuStrip();
         var hideItem = new ToolStripMenuItem("Скрыть виджет") { CheckOnClick = true };
         hideItem.CheckedChanged += (_, _) => form.IsHiddenByUser = hideItem.Checked;
+        // «скрыть» на самом виджете и автопоказ при новой сессии — отразить в меню.
+        form.HiddenChanged += (_, _) => hideItem.Checked = form.IsHiddenByUser;
         var clearItem = new ToolStripMenuItem("Отметить все просмотренными", null, (_, _) => form.DismissAll());
         var autoItem = new ToolStripMenuItem("Запускать вместе с Windows") { Checked = IsAutostart(), CheckOnClick = true };
         autoItem.CheckedChanged += (_, _) => SetAutostart(autoItem.Checked);

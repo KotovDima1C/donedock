@@ -50,6 +50,11 @@ public sealed class DockForm : Form
     Rectangle _sliderBox, _sliderTrack;
     readonly System.Windows.Forms.Timer _sliderClose = new() { Interval = 1200 };
 
+    // Подсказка над кнопкой ◐ — появляется, если задержать на ней мышь.
+    const string OpacityTip = "Прозрачность виджета";
+    bool _tipShown;
+    readonly System.Windows.Forms.Timer _tipDelay = new() { Interval = 450 };
+
     /// <summary>Пользователь скрыл или виджет сам показался снова.</summary>
     public event EventHandler? HiddenChanged;
 
@@ -69,6 +74,7 @@ public sealed class DockForm : Form
         _poll.Start();
         _tick.Start();
         // Мышь ушла с виджета — ползунок через секунду сворачивается.
+        _tipDelay.Tick += (_, _) => { _tipDelay.Stop(); if (_hover == "opacity" && !_sliderOpen) { _tipShown = true; Redraw(); } };
         _sliderClose.Tick += (_, _) => { _sliderClose.Stop(); if (_sliderOpen && !_dragging) { _sliderOpen = false; Redraw(); } };
     }
 
@@ -117,7 +123,7 @@ public sealed class DockForm : Form
     /// <summary>Для снимка: какую строку показать «под мышью» и насколько прокрутить.</summary>
     public static int SnapshotHoverRow = -1, SnapshotScroll;
     /// <summary>Для снимка: открыть ползунок прозрачности.</summary>
-    public static bool SnapshotSlider;
+    public static bool SnapshotSlider, SnapshotTip;
 
     public void Refresh(bool force)
     {
@@ -128,6 +134,7 @@ public sealed class DockForm : Form
             _scroll = Px(SnapshotScroll);
             if (SnapshotHoverRow >= 0 && SnapshotHoverRow < _entries.Count) _hover = _entries[SnapshotHoverRow].Id;
             _sliderOpen = SnapshotSlider;
+            if (SnapshotTip) { _hover = "opacity"; _tipShown = true; }
         }
         // Пока скрыт — показаться снова, если закончила новая сессия.
         if (_isHiddenByUser && _entries.Any(e => !_seenWhenHidden.Contains(Key(e))))
@@ -169,7 +176,9 @@ public sealed class DockForm : Form
         _scroll = Math.Clamp(_scroll, 0, maxScroll);
         int panelH = headerH + viewH + inset;
         int sliderH = Px(150), sliderW = Px(44);
-        int above = _sliderOpen ? sliderH + Px(6) : 0; // место над панелью под ползунок
+        int tipH = Px(28);
+        bool tip = _tipShown && !_sliderOpen;
+        int above = _sliderOpen ? sliderH + Px(6) : tip ? tipH + Px(6) : 0; // место над панелью под ползунок или подсказку
 
         using var bmp = new Bitmap(width + shadow * 2, above + panelH + shadow * 2, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
@@ -232,6 +241,8 @@ public sealed class DockForm : Form
                 DrawSlider(g, _sliderBox);
             }
             else _sliderBox = _sliderTrack = Rectangle.Empty;
+
+            if (tip) DrawTip(g, OpacityTip, _opacityBtn.X + _opacityBtn.Width / 2, shadow, tipH, panel.Right);
         }
 
         if (SnapshotPath != null) { bmp.Save(SnapshotPath); Application.Exit(); return; }
@@ -240,6 +251,26 @@ public sealed class DockForm : Form
         var pos = new Point(area.Right - bmp.Width, area.Bottom - bmp.Height);
         if (!Visible) Show();
         Native.Apply(this, bmp, pos, (byte)Math.Round(_opacity * 2.55));
+    }
+
+    /// <summary>Подсказка-плашка, по центру над x (но не дальше правого края панели).</summary>
+    void DrawTip(Graphics g, string text, int x, int top, int h, int maxRight)
+    {
+        using var font = F("Segoe UI", 8.5f);
+        var size = g.MeasureString(text, font);
+        int w = (int)size.Width + Px(18);
+        int left = Math.Min(x - w / 2, maxRight - w);
+        var box = new Rectangle(left, top, w, h);
+        DrawShadow(g, box, Px(8), Px(10));
+        using (var path = Round(box, Px(8)))
+        {
+            using var b = new SolidBrush(Color.FromArgb(255, 44, 45, 50));
+            g.FillPath(b, path);
+            using var p = new Pen(PanelBorder, 1);
+            g.DrawPath(p, path);
+        }
+        using (var b = new SolidBrush(TitleColor))
+            g.DrawString(text, font, b, box.X + (w - size.Width) / 2, box.Y + (h - size.Height) / 2);
     }
 
     /// <summary>Всплывающий вертикальный ползунок прозрачности.</summary>
@@ -514,13 +545,22 @@ public sealed class DockForm : Form
         if (_dragging) { SetOpacityFromY(e.Y); return; }
         var hover = HitTest(e.Location);
         Cursor = hover == null ? Cursors.Default : Cursors.Hand;
-        if (hover != _hover) { _hover = hover; Redraw(); }
+        if (hover != _hover)
+        {
+            _hover = hover;
+            _tipDelay.Stop();
+            _tipShown = false;
+            if (hover == "opacity" && !_sliderOpen) _tipDelay.Start();
+            Redraw();
+        }
     }
 
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
         if (_sliderOpen) _sliderClose.Start();
+        _tipDelay.Stop();
+        _tipShown = false;
         if (_hover != null) { _hover = null; Redraw(); }
     }
 
@@ -580,7 +620,7 @@ public sealed class DockForm : Form
             return;
         }
         var hit = HitTest(e.Location);
-        if (hit == "opacity") { _sliderOpen = !_sliderOpen; Redraw(); return; }
+        if (hit == "opacity") { _sliderOpen = !_sliderOpen; _tipShown = false; _tipDelay.Stop(); Redraw(); return; }
         if (hit == "slider") return;
         if (_sliderOpen) { _sliderOpen = false; Redraw(); } // клик мимо — свернуть ползунок
         if (hit == null) return;
@@ -602,7 +642,7 @@ public sealed class DockForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _poll.Dispose(); _tick.Dispose(); _sliderClose.Dispose(); }
+        if (disposing) { _poll.Dispose(); _tick.Dispose(); _sliderClose.Dispose(); _tipDelay.Dispose(); }
         base.Dispose(disposing);
     }
 }

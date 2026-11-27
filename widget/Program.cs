@@ -18,7 +18,7 @@ static class Program
             DockForm.SnapshotPath = args[1];
             if (args.Length >= 3) DockForm.SnapshotHoverRow = int.Parse(args[2]);
             if (args.Length >= 4) DockForm.SnapshotScroll = int.Parse(args[3]);
-            if (args.Length >= 5) DockForm.SnapshotSlider = args[4] == "slider";
+            if (args.Length >= 5) { DockForm.SnapshotSlider = args[4] == "slider"; DockForm.SnapshotTip = args[4] == "tip"; }
             _ = new DockForm().Handle;
             Application.Run();
             return;

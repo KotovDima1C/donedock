@@ -39,8 +39,16 @@ public sealed class DockForm : Form
 
     /// <summary>Что где нарисовано — для кликов и наведения.</summary>
     readonly List<(Rectangle Row, Rectangle Close, DoneEntry Entry)> _hits = new();
-    Rectangle _clearBtn, _hideBtn, _viewport;
-    string? _hover; // id строки, "close:id", "clear" или "hide"
+    Rectangle _clearBtn, _hideBtn, _opacityBtn, _viewport;
+    string? _hover; // id строки, "close:id", "clear", "hide", "opacity" или "slider"
+
+    // Прозрачность всего виджета: кнопка ◐ в шапке открывает над панелью
+    // вертикальный ползунок, как у громкости. Значение хранится между запусками.
+    const int MinOpacity = 20;
+    int _opacity = Settings.LoadOpacity(); // 20..100 %
+    bool _sliderOpen, _dragging;
+    Rectangle _sliderBox, _sliderTrack;
+    readonly System.Windows.Forms.Timer _sliderClose = new() { Interval = 1200 };
 
     /// <summary>Пользователь скрыл или виджет сам показался снова.</summary>
     public event EventHandler? HiddenChanged;
@@ -60,6 +68,8 @@ public sealed class DockForm : Form
         _tick.Tick += (_, _) => Redraw();
         _poll.Start();
         _tick.Start();
+        // Мышь ушла с виджета — ползунок через секунду сворачивается.
+        _sliderClose.Tick += (_, _) => { _sliderClose.Stop(); if (_sliderOpen && !_dragging) { _sliderOpen = false; Redraw(); } };
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -106,6 +116,8 @@ public sealed class DockForm : Form
     public static string? SnapshotPath;
     /// <summary>Для снимка: какую строку показать «под мышью» и насколько прокрутить.</summary>
     public static int SnapshotHoverRow = -1, SnapshotScroll;
+    /// <summary>Для снимка: открыть ползунок прозрачности.</summary>
+    public static bool SnapshotSlider;
 
     public void Refresh(bool force)
     {
@@ -115,6 +127,7 @@ public sealed class DockForm : Form
         {
             _scroll = Px(SnapshotScroll);
             if (SnapshotHoverRow >= 0 && SnapshotHoverRow < _entries.Count) _hover = _entries[SnapshotHoverRow].Id;
+            _sliderOpen = SnapshotSlider;
         }
         // Пока скрыт — показаться снова, если закончила новая сессия.
         if (_isHiddenByUser && _entries.Any(e => !_seenWhenHidden.Contains(Key(e))))
@@ -155,8 +168,10 @@ public sealed class DockForm : Form
         int maxScroll = Math.Max(0, contentH - viewH);
         _scroll = Math.Clamp(_scroll, 0, maxScroll);
         int panelH = headerH + viewH + inset;
+        int sliderH = Px(150), sliderW = Px(44);
+        int above = _sliderOpen ? sliderH + Px(6) : 0; // место над панелью под ползунок
 
-        using var bmp = new Bitmap(width + shadow * 2, panelH + shadow * 2, PixelFormat.Format32bppArgb);
+        using var bmp = new Bitmap(width + shadow * 2, above + panelH + shadow * 2, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -164,7 +179,7 @@ public sealed class DockForm : Form
             g.Clear(Color.Transparent);
             _hits.Clear();
 
-            var panel = new Rectangle(shadow, shadow, width, panelH);
+            var panel = new Rectangle(shadow, shadow + above, width, panelH);
             DrawShadow(g, panel, Px(14), shadow);
             using (var path = Round(panel, Px(14)))
             {
@@ -209,6 +224,14 @@ public sealed class DockForm : Form
             }
 
             if (hasScroll) DrawScrollbar(g, viewH, contentH, maxScroll);
+
+            if (_sliderOpen)
+            {
+                int cx = _opacityBtn.X + _opacityBtn.Width / 2;
+                _sliderBox = new Rectangle(cx - sliderW / 2, shadow, sliderW, sliderH);
+                DrawSlider(g, _sliderBox);
+            }
+            else _sliderBox = _sliderTrack = Rectangle.Empty;
         }
 
         if (SnapshotPath != null) { bmp.Save(SnapshotPath); Application.Exit(); return; }
@@ -216,7 +239,54 @@ public sealed class DockForm : Form
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromPoint(Cursor.Position).WorkingArea;
         var pos = new Point(area.Right - bmp.Width, area.Bottom - bmp.Height);
         if (!Visible) Show();
-        Native.Apply(this, bmp, pos);
+        Native.Apply(this, bmp, pos, (byte)Math.Round(_opacity * 2.55));
+    }
+
+    /// <summary>Всплывающий вертикальный ползунок прозрачности.</summary>
+    void DrawSlider(Graphics g, Rectangle box)
+    {
+        DrawShadow(g, box, Px(12), Px(12));
+        using (var path = Round(box, Px(12)))
+        {
+            using var b = new SolidBrush(PanelBg);
+            g.FillPath(b, path);
+            using var p = new Pen(PanelBorder, 1);
+            g.DrawPath(p, path);
+        }
+
+        using var font = F("Segoe UI Semibold", 8f);
+        var label = _opacity + "%";
+        var ls = g.MeasureString(label, font);
+        using (var b = new SolidBrush(TitleColor))
+            g.DrawString(label, font, b, box.X + (box.Width - ls.Width) / 2, box.Y + Px(8));
+
+        int cx = box.X + box.Width / 2;
+        int top = box.Y + Px(34), bottom = box.Bottom - Px(16);
+        _sliderTrack = new Rectangle(cx - Px(4), top, Px(8), bottom - top);
+        float t = (_opacity - MinOpacity) / (float)(100 - MinOpacity);
+        float knobY = bottom - t * (bottom - top);
+
+        using (var p = new Pen(Color.FromArgb(255, 58, 60, 66), Px(4)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            g.DrawLine(p, cx, top, cx, bottom);
+        using (var p = new Pen(Color.FromArgb(255, 200, 202, 208), Px(4)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            g.DrawLine(p, cx, knobY, cx, bottom);
+        float kr = Px(_dragging || _hover == "slider" ? 8 : 7);
+        using (var b = new SolidBrush(Color.FromArgb(255, 238, 238, 238)))
+            g.FillEllipse(b, cx - kr, knobY - kr, kr * 2, kr * 2);
+    }
+
+    void SetOpacityFromY(int y)
+    {
+        float t = (_sliderTrack.Bottom - y) / (float)Math.Max(1, _sliderTrack.Height);
+        SetOpacity((int)Math.Round(MinOpacity + Math.Clamp(t, 0, 1) * (100 - MinOpacity)));
+    }
+
+    void SetOpacity(int value)
+    {
+        value = Math.Clamp(value, MinOpacity, 100);
+        if (value == _opacity) return;
+        _opacity = value;
+        Redraw();
     }
 
     Rectangle Offset(Rectangle r) { r.Offset(_viewport.Location); return r; }
@@ -237,11 +307,13 @@ public sealed class DockForm : Form
         using (var b = new SolidBrush(SubColor))
             g.DrawString(n.ToString(), headFont, b, x + headSize.Width, cy - headSize.Height / 2);
 
-        // Справа: «очистить» и «скрыть».
+        // Справа: прозрачность, «очистить» и «скрыть».
         float right = panel.Right - Px(12);
         _hideBtn = LinkButton(g, "скрыть", linkFont, ref right, cy, _hover == "hide", filled: true);
         right -= Px(4);
         _clearBtn = LinkButton(g, "очистить", linkFont, ref right, cy, _hover == "clear");
+        right -= Px(2);
+        _opacityBtn = OpacityButton(g, ref right, cy);
 
         // Тонкая линия под шапкой.
         using var line = new Pen(Color.FromArgb(255, 42, 43, 47), 1);
@@ -272,6 +344,27 @@ public sealed class DockForm : Form
             g.DrawString(text, font, b, r.X + (r.Width - size.Width) / 2, cy - size.Height / 2);
         right = r.X;
         return Rectangle.Round(r);
+    }
+
+    /// <summary>Кнопка ◐ — открыть ползунок прозрачности.</summary>
+    Rectangle OpacityButton(Graphics g, ref float right, int cy)
+    {
+        int sz = Px(26);
+        var r = new Rectangle((int)right - sz, cy - sz / 2, sz, sz);
+        bool active = _sliderOpen || _hover == "opacity";
+        if (active)
+        {
+            using var path = Round(r, Px(7));
+            using var b = new SolidBrush(Color.FromArgb(255, 44, 45, 50));
+            g.FillPath(b, path);
+        }
+        var color = active ? TitleColor : SubColor;
+        int d = Px(13);
+        var c = new RectangleF(r.X + (sz - d) / 2f, r.Y + (sz - d) / 2f, d, d);
+        using (var b = new SolidBrush(color)) g.FillPie(b, c.X, c.Y, c.Width, c.Height, 90, 180);
+        using (var p = new Pen(color, Px(1.4f))) g.DrawEllipse(p, c);
+        right = r.X;
+        return r;
     }
 
     /// <summary>Строка списка; возвращает место крестика.</summary>
@@ -405,6 +498,8 @@ public sealed class DockForm : Form
 
     string? HitTest(Point pt)
     {
+        if (_sliderOpen && _sliderBox.Contains(pt)) return "slider";
+        if (_opacityBtn.Contains(pt)) return "opacity";
         if (_hideBtn.Contains(pt)) return "hide";
         if (_clearBtn.Contains(pt)) return "clear";
         foreach (var (row, close, entry) in _hits)
@@ -415,6 +510,8 @@ public sealed class DockForm : Form
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        _sliderClose.Stop();
+        if (_dragging) { SetOpacityFromY(e.Y); return; }
         var hover = HitTest(e.Location);
         Cursor = hover == null ? Cursors.Default : Cursors.Hand;
         if (hover != _hover) { _hover = hover; Redraw(); }
@@ -423,12 +520,21 @@ public sealed class DockForm : Form
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
+        if (_sliderOpen) _sliderClose.Start();
         if (_hover != null) { _hover = null; Redraw(); }
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
+        // Колесо над ползунком или кнопкой ◐ — прозрачность по 5 %.
+        var at = HitTest(e.Location);
+        if (at == "slider" || at == "opacity")
+        {
+            SetOpacity(_opacity + 5 * Math.Sign(e.Delta));
+            Settings.SaveOpacity(_opacity);
+            return;
+        }
         int step = Px(56 + 6) * e.Delta / 120 / 2; // полстроки за щелчок колеса
         int before = _scroll;
         _scroll -= step;
@@ -451,11 +557,32 @@ public sealed class DockForm : Form
         base.WndProc(ref m);
     }
 
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || !_sliderOpen || !_sliderBox.Contains(e.Location)) return;
+        _dragging = true;
+        Capture = true;
+        SetOpacityFromY(e.Y);
+        Redraw();
+    }
+
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
         if (e.Button != MouseButtons.Left) return;
+        if (_dragging)
+        {
+            _dragging = false;
+            Capture = false;
+            Settings.SaveOpacity(_opacity);
+            Redraw();
+            return;
+        }
         var hit = HitTest(e.Location);
+        if (hit == "opacity") { _sliderOpen = !_sliderOpen; Redraw(); return; }
+        if (hit == "slider") return;
+        if (_sliderOpen) { _sliderOpen = false; Redraw(); } // клик мимо — свернуть ползунок
         if (hit == null) return;
         if (hit == "hide") { IsHiddenByUser = true; return; }
         if (hit == "clear") { DismissAll(); return; }
@@ -475,7 +602,7 @@ public sealed class DockForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _poll.Dispose(); _tick.Dispose(); }
+        if (disposing) { _poll.Dispose(); _tick.Dispose(); _sliderClose.Dispose(); }
         base.Dispose(disposing);
     }
 }
@@ -497,7 +624,7 @@ static class Native
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr hObject);
 
-    public static void Apply(Form form, Bitmap bmp, Point pos)
+    public static void Apply(Form form, Bitmap bmp, Point pos, byte alpha = 255)
     {
         IntPtr screenDc = GetDC(IntPtr.Zero), memDc = CreateCompatibleDC(screenDc);
         IntPtr hBmp = bmp.GetHbitmap(Color.FromArgb(0)), old = SelectObject(memDc, hBmp);
@@ -506,7 +633,7 @@ static class Native
             var size = new SIZE { cx = bmp.Width, cy = bmp.Height };
             var src = new POINT();
             var dst = new POINT { x = pos.X, y = pos.Y };
-            var blend = new BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
+            var blend = new BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = alpha, AlphaFormat = 1 };
             UpdateLayeredWindow(form.Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, 2);
         }
         finally
@@ -516,5 +643,32 @@ static class Native
             DeleteDC(memDc);
             ReleaseDC(IntPtr.Zero, screenDc);
         }
+    }
+}
+
+/// <summary>Настройки виджета: %LOCALAPPDATA%\donedock\settings.json.</summary>
+static class Settings
+{
+    static readonly string FilePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "donedock", "settings.json");
+
+    public static int LoadOpacity()
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(FilePath));
+            return Math.Clamp(doc.RootElement.GetProperty("opacity").GetInt32(), 20, 100);
+        }
+        catch { return 100; }
+    }
+
+    public static void SaveOpacity(int value)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, System.Text.Json.JsonSerializer.Serialize(new { opacity = value }));
+        }
+        catch { /* не записалось — просто не запомним */ }
     }
 }

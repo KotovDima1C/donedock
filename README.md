@@ -12,7 +12,6 @@
 <a href="https://github.com/KotovDima1C/donedock/releases/latest"><img alt="Last release" src="https://img.shields.io/github/v/release/KotovDima1C/donedock?include_prereleases&label=last%20release&style=badge"></a>
 <a href="https://github.com/KotovDima1C/donedock/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/KotovDima1C/donedock/total?style=badge"></a>
 <a href="https://github.com/KotovDima1C/donedock/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/KotovDima1C/donedock?style=badge"></a>
-<a href="https://kotovdima1c.github.io/donedock/"><img alt="Сайт проекта" src="https://img.shields.io/badge/%D1%81%D0%B0%D0%B9%D1%82%20%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82%D0%B0-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C-2EA44F?style=badge&logo=githubpages&logoColor=white"></a>
 <a href="https://kotov.top"><img alt="kotov.top" src="https://img.shields.io/badge/%D1%81%D0%B0%D0%B9%D1%82-kotov.top-blueviolet?style=badge"></a>
 </p>
 

@@ -24,7 +24,9 @@ public sealed class DockForm : Form
     static readonly Color RowHover = Color.FromArgb(255, 47, 48, 53);
     static readonly Color TitleColor = Color.FromArgb(255, 238, 238, 238);
     static readonly Color SubColor = Color.FromArgb(255, 145, 149, 156);
-    static readonly Color Accent = Color.FromArgb(255, 217, 119, 87);
+    // Значок «готово» — приглушённая терракота: фокус на названии сессии, не на галочке.
+    static readonly Color DotBg = Color.FromArgb(255, 66, 50, 45);
+    static readonly Color DotCheck = Color.FromArgb(255, 196, 140, 118);
     static readonly Color CloseHover = Color.FromArgb(255, 225, 225, 225);
 
     readonly Store _store = new();
@@ -222,7 +224,6 @@ public sealed class DockForm : Form
     void DrawHeader(Graphics g, Rectangle panel, int headerH, int n)
     {
         using var headFont = F("Segoe UI Semibold", 10.5f);
-        using var countFont = F("Segoe UI Semibold", 8f);
         using var linkFont = F("Segoe UI", 9f);
 
         int x = panel.X + Px(16);
@@ -232,20 +233,13 @@ public sealed class DockForm : Form
         using (var b = new SolidBrush(TitleColor))
             g.DrawString(head, headFont, b, x, cy - headSize.Height / 2);
 
-        // Счётчик — терракотовая «таблетка».
-        var count = n.ToString();
-        var cs = g.MeasureString(count, countFont);
-        float pw = Math.Max(cs.Width + Px(8), Px(20)), ph = Px(18);
-        var pill = new RectangleF(x + headSize.Width + Px(4), cy - ph / 2, pw, ph);
-        using (var path = Round(pill, ph / 2))
-        using (var b = new SolidBrush(Accent))
-            g.FillPath(b, path);
-        using (var b = new SolidBrush(Color.White))
-            g.DrawString(count, countFont, b, pill.X + (pw - cs.Width) / 2, pill.Y + (ph - cs.Height) / 2);
+        // Число — просто текстом, приглушённо.
+        using (var b = new SolidBrush(SubColor))
+            g.DrawString(n.ToString(), headFont, b, x + headSize.Width, cy - headSize.Height / 2);
 
         // Справа: «очистить» и «скрыть».
         float right = panel.Right - Px(12);
-        _hideBtn = LinkButton(g, "скрыть", linkFont, ref right, cy, _hover == "hide");
+        _hideBtn = LinkButton(g, "скрыть", linkFont, ref right, cy, _hover == "hide", filled: true);
         right -= Px(4);
         _clearBtn = LinkButton(g, "очистить", linkFont, ref right, cy, _hover == "clear");
 
@@ -255,17 +249,26 @@ public sealed class DockForm : Form
     }
 
     /// <summary>Текстовая кнопка, прижатая правым краем к right; right сдвигается влево.</summary>
-    Rectangle LinkButton(Graphics g, string text, Font font, ref float right, int cy, bool hover)
+    /// filled — кнопка с фоном и рамкой (главное действие), иначе — тихая ссылка.
+    Rectangle LinkButton(Graphics g, string text, Font font, ref float right, int cy, bool hover, bool filled = false)
     {
         var size = g.MeasureString(text, font);
-        var r = new RectangleF(right - size.Width - Px(12), cy - Px(12), size.Width + Px(12), Px(24));
-        if (hover)
+        float padX = filled ? Px(22) : Px(12);
+        var r = new RectangleF(right - size.Width - padX, cy - Px(13), size.Width + padX, Px(26));
+        if (filled || hover)
         {
-            using var path = Round(r, Px(6));
-            using var b = new SolidBrush(Color.FromArgb(255, 44, 45, 50));
+            using var path = Round(r, Px(7));
+            var bg = filled ? (hover ? Color.FromArgb(255, 70, 72, 78) : Color.FromArgb(255, 54, 56, 61))
+                            : Color.FromArgb(255, 44, 45, 50);
+            using var b = new SolidBrush(bg);
             g.FillPath(b, path);
+            if (filled)
+            {
+                using var p = new Pen(Color.FromArgb(255, 78, 80, 86), 1);
+                g.DrawPath(p, path);
+            }
         }
-        using (var b = new SolidBrush(hover ? TitleColor : SubColor))
+        using (var b = new SolidBrush(filled || hover ? TitleColor : SubColor))
             g.DrawString(text, font, b, r.X + (r.Width - size.Width) / 2, cy - size.Height / 2);
         right = r.X;
         return Rectangle.Round(r);
@@ -282,8 +285,8 @@ public sealed class DockForm : Form
         // Значок «готово»: кружок с галочкой.
         int r = Px(22);
         var dot = new Rectangle(row.X + Px(12), row.Y + (row.Height - r) / 2, r, r);
-        using (var b = new SolidBrush(Accent)) g.FillEllipse(b, dot);
-        using (var p = new Pen(Color.White, Px(2)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+        using (var b = new SolidBrush(DotBg)) g.FillEllipse(b, dot);
+        using (var p = new Pen(DotCheck, Px(1.8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             g.DrawLines(p, new[]
             {
                 new PointF(dot.X + r * 0.28f, dot.Y + r * 0.52f),

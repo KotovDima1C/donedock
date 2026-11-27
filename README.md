@@ -1,4 +1,33 @@
-# donedock
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/icon-dark.svg">
+    <img src="docs/icon.svg" width="112" alt="donedock">
+  </picture>
+</p>
+
+<h1 align="center">donedock</h1>
+
+<p align="center">
+<a href="https://t.me/top_1c"><img alt="1С Заметки" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Ft.me%2Ftop_1c&search=tgme_page_extra%22%3E(%5B%5Cd%20%5D%2B)%20subscribers&replace=%241&label=1%D0%A1%20%D0%97%D0%B0%D0%BC%D0%B5%D1%82%D0%BA%D0%B8&logo=telegram&color=26A5E4&style=badge"></a>
+<a href="https://github.com/KotovDima1C/donedock/releases/latest"><img alt="Last release" src="https://img.shields.io/github/v/release/KotovDima1C/donedock?include_prereleases&label=last%20release&style=badge"></a>
+<a href="https://github.com/KotovDima1C/donedock/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/KotovDima1C/donedock/total?style=badge"></a>
+<a href="https://github.com/KotovDima1C/donedock/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/KotovDima1C/donedock?style=badge"></a>
+<a href="https://kotovdima1c.github.io/donedock/"><img alt="Сайт проекта" src="https://img.shields.io/badge/%D1%81%D0%B0%D0%B9%D1%82%20%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82%D0%B0-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C-2EA44F?style=badge&logo=githubpages&logoColor=white"></a>
+<a href="https://kotov.top"><img alt="kotov.top" src="https://img.shields.io/badge/%D1%81%D0%B0%D0%B9%D1%82-kotov.top-blueviolet?style=badge"></a>
+</p>
+
+<p align="center">
+  <b>Виджет «Готово» для Claude Desktop на Windows — закончившие сессии ждут в углу экрана.</b><br>
+  Щелчок по строке — и вы в нужной сессии. Список держится, пока вы сами его не разберёте.
+</p>
+
+<p align="center">
+  <a href="https://github.com/KotovDima1C/donedock/releases/latest/download/donedock-win-x64.zip"><b>⬇ Скачать для Windows</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://kotovdima1c.github.io/donedock/">Страница проекта</a>
+</p>
+
+![donedock — панель «Готово» в углу экрана](docs/og.png)
 
 Виджет «Готово» для Claude Desktop (вкладка Code) на Windows: стопка карточек в правом нижнем углу экрана поверх всех окон. В ней сессии, которые закончили работу и которые ты ещё не посмотрел. Клик по карточке — сессия открывается в Claude.
 

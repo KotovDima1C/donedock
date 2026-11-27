@@ -15,7 +15,7 @@ static class Program
         // --icon файл.png: сохранить значок трея (для проверки вида).
         if (args.Length == 2 && args[0] == "--icon")
         {
-            using var icon = IconBitmap();
+            using var icon = IconBitmap(IsTaskbarDark() ? IconDark : IconLight);
             icon.Save(args[1]);
             return;
         }
@@ -40,7 +40,17 @@ static class Program
         var form = new DockForm();
         _ = form.Handle; // создать окно: дальше оно само покажется, когда будет что показать
 
-        using var tray = new NotifyIcon { Icon = MakeIcon(), Text = "donedock — завершённые сессии", Visible = true };
+        bool dark = IsTaskbarDark();
+        using var tray = new NotifyIcon { Icon = MakeIcon(dark), Text = "donedock — завершённые сессии", Visible = true };
+        // Сменили тему Windows — сменить и значок.
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
+        {
+            if (e.Category != UserPreferenceCategory.General || IsTaskbarDark() == dark) return;
+            dark = !dark;
+            var old = tray.Icon;
+            tray.Icon = MakeIcon(dark);
+            old?.Dispose();
+        };
         var menu = new ContextMenuStrip();
         var hideItem = new ToolStripMenuItem("Скрыть виджет") { CheckOnClick = true };
         hideItem.CheckedChanged += (_, _) => form.IsHiddenByUser = hideItem.Checked;
@@ -72,29 +82,40 @@ static class Program
     }
 
     /// <summary>
-    /// Значок трея — как на сайте: тёмно-коричневый кружок, приглушённая
-    /// терракотовая галочка (те же цвета, что у строк виджета).
+    /// Значок трея — как на сайте. Светлая панель задач: тёмно-коричневый
+    /// кружок и приглушённая терракотовая галочка. Тёмная: наоборот —
+    /// терракотовый кружок и тёмная галочка, чтобы не терялся на чёрном.
     /// </summary>
-    static Icon MakeIcon()
+    static Icon MakeIcon(bool dark)
     {
-        using var bmp = IconBitmap();
+        using var bmp = IconBitmap(dark ? IconDark : IconLight);
         return Icon.FromHandle(bmp.GetHicon());
     }
 
-    static Bitmap IconBitmap()
+    static readonly (Color Circle, Color Check) IconLight = (Color.FromArgb(0x42, 0x32, 0x2D), Color.FromArgb(0xC4, 0x8C, 0x76));
+    static readonly (Color Circle, Color Check) IconDark = (Color.FromArgb(0xC9, 0x93, 0x7D), Color.FromArgb(0x2A, 0x1F, 0x1B));
+
+    static Bitmap IconBitmap((Color Circle, Color Check) c)
     {
         var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.Transparent);
-            using var b = new SolidBrush(Color.FromArgb(0x42, 0x32, 0x2D));
+            using var b = new SolidBrush(c.Circle);
             g.FillEllipse(b, 0.5f, 0.5f, 31, 31);
-            using var p = new Pen(Color.FromArgb(0xC4, 0x8C, 0x76), 2.9f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            using var p = new Pen(c.Check, 2.9f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
             // Галочка из значка сайта (viewBox 22), увеличенная до 32.
             const float k = 32f / 22f;
             g.DrawLines(p, [new PointF(6.2f * k, 11.4f * k), new PointF(9.7f * k, 14.9f * k), new PointF(16.1f * k, 7.9f * k)]);
         }
         return bmp;
+    }
+
+    /// <summary>Панель задач тёмная? (Параметры → Персонализация → Цвета → режим Windows.)</summary>
+    static bool IsTaskbarDark()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        return key?.GetValue("SystemUsesLightTheme") is int light && light == 0;
     }
 }

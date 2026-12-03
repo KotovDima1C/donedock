@@ -46,6 +46,12 @@
   .row { height: 78px; border-radius: 14px; background: #242529; display: flex; align-items: center; gap: 16px; padding: 0 18px; }
   .row.hover { background: #2F3035; }
   .row svg { width: 31px; height: 31px; flex: none; }
+  /* Отметки сессий, как в виджете, в масштабе баннера (×1,4): точка 11 px, ореол 22 px. */
+  .m { width: 31px; height: 31px; flex: none; display: grid; place-items: center; }
+  .m i { width: 11px; height: 11px; border-radius: 50%; }
+  .m.working i { background: #9EA2AA; box-shadow: 0 0 0 6px rgba(158,162,170,.14); } /* на картинке пульс — мягким кольцом */
+  .m.needs_input i { background: #D6B460; box-shadow: 0 0 0 6px rgba(214,180,96,.17); }
+  .m.failed i { background: #CE6C62; box-shadow: 0 0 0 6px rgba(206,108,98,.17); }
   .row .tt { font-weight: 600; font-size: 19px; }
   .row .st { font-size: 15.5px; color: #91959C; margin-top: 2px; }
   .row .x { margin-left: auto; color: #C8CAD0; font-size: 17px; }
@@ -78,7 +84,7 @@
   <div class="left">
     <div class="brand"><svg><use href="#done"/></svg>donedock</div>
     <h1>Готово.<br><span class="quiet">Ждёт в&nbsp;углу.</span></h1>
-    <p class="sub">Закончившие сессии Claude Desktop собираются в&nbsp;углу экрана. Щелчок&nbsp;— и&nbsp;вы в&nbsp;нужной сессии.</p>
+    <p class="sub">Видно, какая сессия Claude работает, ждёт ответа или закончила. Щелчок&nbsp;— и&nbsp;вы&nbsp;в&nbsp;ней.</p>
   </div>
   <div class="url">kotovdima1c.github.io/donedock</div>
 
@@ -86,17 +92,17 @@
 
   <div class="dock">
     <div class="head">
-      <span class="t">Готово</span><span class="n">5</span>
+      <span class="t">Сессии</span><span class="n">5</span>
       <span class="op"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 1a6 6 0 0 0 0 12z" fill="currentColor"/></svg></span>
       <span class="clear">очистить</span>
       <span class="hide">скрыть</span>
     </div>
     <div class="rows">
       <div class="row hover"><svg><use href="#done"/></svg><div><div class="tt">Тесты для модуля оплаты</div><div class="st">закончила только что</div></div><span class="x">✕</span></div>
-      <div class="row"><svg><use href="#done"/></svg><div><div class="tt">Перевод README на английский</div><div class="st">закончила 4 мин назад</div></div></div>
-      <div class="row"><svg><use href="#done"/></svg><div><div class="tt">Разбор логов прод-сервера</div><div class="st">закончила 12 мин назад</div></div></div>
-      <div class="row"><svg><use href="#done"/></svg><div><div class="tt">Рефакторинг формы заказа</div><div class="st">закончила 31 мин назад</div></div></div>
-      <div class="row"><svg><use href="#done"/></svg><div><div class="tt">Миграция на новую схему БД</div><div class="st">закончила 1 ч назад</div></div></div>
+      <div class="row"><span class="m working"><i></i></span><div><div class="tt">Миграция на новую схему БД</div><div class="st">работает 2 мин</div></div></div>
+      <div class="row"><span class="m needs_input"><i></i></span><div><div class="tt">Перевод README на английский</div><div class="st">ждёт ответа 4 мин</div></div></div>
+      <div class="row"><span class="m failed"><i></i></span><div><div class="tt">Рефакторинг формы заказа</div><div class="st">ошибка 12 мин назад</div></div></div>
+      <div class="row"><svg><use href="#done"/></svg><div><div class="tt">Разбор логов прод-сервера</div><div class="st">закончила 31 мин назад</div></div></div>
     </div>
   </div>
 </body>

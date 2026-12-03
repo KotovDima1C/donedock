@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>donedock — закончившие сессии Claude в углу экрана</title>
-<meta name="description" content="Виджет для Claude Desktop на Windows: сессии, которые закончили работу, ждут в правом нижнем углу. Щелчок — и вы в нужной сессии.">
-<meta property="og:title" content="donedock — закончившие сессии Claude ждут в углу экрана">
-<meta property="og:description" content="Виджет для Claude Desktop на Windows: сессии, которые закончили работу, собираются в правом нижнем углу. Щелчок — и вы в нужной сессии.">
-<meta property="og:image" content="https://kotovdima1c.github.io/donedock/og.png">
+<title>donedock — сессии Claude в углу экрана</title>
+<meta name="description" content="Виджет для Claude Desktop на Windows: в правом нижнем углу видно, какая сессия работает, какая ждёт ответа, какая закончила. Щелчок — и вы в нужной сессии.">
+<meta property="og:title" content="donedock — сессии Claude в углу экрана">
+<meta property="og:description" content="Виджет для Claude Desktop на Windows: в правом нижнем углу видно, какая сессия работает, какая ждёт ответа, какая закончила. Щелчок — и вы в нужной сессии.">
+<meta property="og:image" content="https://kotovdima1c.github.io/donedock/og.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="donedock: панель «Готово» с закончившими сессиями в углу экрана">
+<meta property="og:image:alt" content="donedock: панель с сессиями Claude в углу экрана">
 <meta property="og:url" content="https://kotovdima1c.github.io/donedock/">
 <meta property="og:site_name" content="donedock">
 <meta property="og:locale" content="ru_RU">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://kotovdima1c.github.io/donedock/og.png">
+<meta name="twitter:image" content="https://kotovdima1c.github.io/donedock/og.png?v=2">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -37,6 +37,10 @@
     --glass-sub: #91959C;
     --dot: #42322D;
     --check: #C48C76;
+    /* Отметки сессий — те же приглушённые цвета, что в виджете. */
+    --m-work: #9EA2AA;
+    --m-wait: #D6B460;
+    --m-fail: #CE6C62;
 
     --display: "Unbounded", "Segoe UI", sans-serif;
     --body: "Onest", "Segoe UI", sans-serif;
@@ -114,7 +118,29 @@
   .btn .dot { width: 26px; height: 26px; flex: none; }
   .cta small { font: 400 14px/1.5 var(--mono); color: var(--ink-soft); }
 
-  .look { margin: 44px 0 0; font: 400 14px/1.5 var(--mono); color: var(--ink-soft); max-width: 36em; }
+  .look { margin: 20px 0 0; font: 400 14px/1.5 var(--mono); color: var(--ink-soft); max-width: 40em; }
+
+  /* Легенда отметок — тёмная полоска, как кусочек самого виджета. */
+  .legend {
+    display: inline-flex; flex-wrap: wrap; gap: 10px 26px; align-items: center;
+    margin: 44px 0 0; padding: 12px 20px 12px 14px; list-style: none;
+    background: var(--glass); color: var(--glass-text); border-radius: 14px;
+    font: 400 14.5px/1.2 "Segoe UI", var(--body);
+    box-shadow: 0 10px 24px -14px rgba(24,32,42,.6);
+  }
+  .legend li { display: inline-flex; align-items: center; gap: 8px; }
+
+  /* Отметка: 22×22, внутри точка 8 px или значок donedock. */
+  .m { width: 22px; height: 22px; flex: none; display: grid; place-items: center; }
+  .m svg { width: 22px; height: 22px; }
+  .m i { width: 8px; height: 8px; border-radius: 50%; }
+  .m.working i { background: var(--m-work); animation: breathe 2.8s ease-in-out infinite; }
+  .m.needs_input i { background: var(--m-wait); box-shadow: 0 0 0 4px rgba(214,180,96,.16); }
+  .m.failed i { background: var(--m-fail); box-shadow: 0 0 0 4px rgba(206,108,98,.16); }
+  .m.pop { animation: pop .4s cubic-bezier(.2,.8,.3,1.2); }
+  /* Вдох-выдох за 2,8 с, от четверти яркости до полной — как в виджете. */
+  @keyframes breathe { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+  @keyframes pop { from { transform: scale(.3); opacity: 0; } }
 
   /* ---------- Разделы ---------- */
   section.part { padding: 72px 0; border-top: 1px solid var(--desk-deep); }
@@ -135,7 +161,8 @@
   }
 
   .steps { counter-reset: step; list-style: none; margin: 0; padding: 0; display: grid; gap: 34px; }
-  .steps > li { counter-increment: step; display: grid; grid-template-columns: 64px 1fr; gap: 0 10px; }
+  /* minmax(0, …): длинная команда прокручивается в своём блоке, а не раздвигает страницу. */
+  .steps > li { counter-increment: step; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 10px; }
   .steps > li::before {
     content: counter(step);
     font: 700 34px/1 var(--display); color: var(--steel);
@@ -254,7 +281,6 @@
   }
   .row.new { animation: arrive .35s ease; }
   .row:hover { background: var(--glass-row-hover); }
-  .row .d { width: 22px; height: 22px; flex: none; }
   .row .txt { min-width: 0; flex: 1; }
   .row .tt { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row .st { font-size: 11.5px; color: var(--glass-sub); }
@@ -290,7 +316,7 @@
     .top { height: 60px; }
     .lede { font-size: 18px; }
     .features, .needs { grid-template-columns: 1fr; }
-    .steps > li { grid-template-columns: 44px 1fr; }
+    .steps > li { grid-template-columns: 44px minmax(0, 1fr); }
     .steps > li::before { font-size: 26px; }
     .top nav a:not(.gh) { display: none; }
     .rows { max-height: calc(3 * 56px + 2 * 6px); }
@@ -335,7 +361,7 @@
   <main>
     <section class="hero">
       <h1>Готово. <span class="quiet">Ждёт в&nbsp;углу.</span></h1>
-      <p class="lede">donedock для Claude Desktop на Windows. Пока вы в другом окне, он собирает сессии, которые закончили работу, в&nbsp;правый нижний угол экрана. Щелчок по строке открывает нужную сессию.</p>
+      <p class="lede">donedock для Claude Desktop на Windows. Пока вы в&nbsp;другом окне, в&nbsp;правом нижнем углу экрана видно, какая сессия работает, какая ждёт вашего ответа, а&nbsp;какая закончила. Щелчок по строке открывает нужную сессию.</p>
       <div class="cta">
         <a class="btn" href="https://github.com/KotovDima1C/donedock/releases/latest/download/donedock-win-x64.zip">
           <svg class="dot" aria-hidden="true"><use href="#done-light"/></svg>
@@ -343,35 +369,41 @@
         </a>
         <small>Windows 10/11 · Claude Desktop<br>бесплатно, MIT</small>
       </div>
-      <p class="look">↘ Живой пример — в&nbsp;правом нижнем углу этой страницы. Сессии будут заканчиваться, пока вы читаете.</p>
+      <ul class="legend" aria-label="Отметки сессий">
+        <li><span class="m working"><i></i></span>работает</li>
+        <li><span class="m needs_input"><i></i></span>ждёт ответа</li>
+        <li><span class="m failed"><i></i></span>ошибка</li>
+        <li><span class="m unread"><svg aria-hidden="true"><use href="#done"/></svg></span>готово</li>
+      </ul>
+      <p class="look">↘ Живой пример — в&nbsp;правом нижнем углу этой страницы. Пока вы читаете, сессии работают, заканчивают и&nbsp;просят ответа. Щёлкните по&nbsp;жёлтой строке — ответите за&nbsp;неё.</p>
     </section>
 
     <section class="part" id="features">
       <h2>Что умеет</h2>
       <ul class="features">
         <li>
+          <h3>Видно, что происходит</h3>
+          <p>Серая точка плавно мигает, пока сессия работает. Жёлтая — сессия ждёт вашего ответа, красная — упала с&nbsp;ошибкой, галочка — закончила. Те&nbsp;же отметки, что в&nbsp;боковой панели Claude.</p>
+        </li>
+        <li>
           <h3>Держит список, пока не разберёте</h3>
           <p>Уведомление «задача завершена» исчезает за пару секунд. Строка в&nbsp;donedock висит, пока вы её не откроете.</p>
         </li>
         <li>
           <h3>Щелчок открывает сессию</h3>
-          <p>Откроется та самая сессия в&nbsp;Claude Desktop, а строка уйдёт из списка. Крестик убирает строку без перехода.</p>
+          <p>Откроется та самая сессия в&nbsp;Claude Desktop. Закончившая строка уйдёт из&nbsp;списка, а&nbsp;работающая останется. Крестик убирает строку без перехода.</p>
         </li>
         <li>
-          <h3>Ответили — строка исчезла сама</h3>
-          <p>Если вы ответили в&nbsp;сессии другим путём и она снова работает, donedock уберёт её без ваших действий.</p>
+          <h3>Ответили — строка наверху</h3>
+          <p>Ответили в&nbsp;сессии — она снова работает: строка поднимается наверх и&nbsp;мигает, пока Claude не закончит.</p>
         </li>
         <li>
-          <h3>Скрыть до следующей</h3>
-          <p>Кнопка «скрыть» прячет панель, ничего не отмечая. Закончит работу новая сессия — панель вернётся.</p>
-        </li>
-        <li>
-          <h3>Прозрачность под ваш стол</h3>
-          <p>Кнопка ◐ открывает ползунок: от&nbsp;20 до&nbsp;100&nbsp;%. Значение запоминается.</p>
+          <h3>Скрыть до важного</h3>
+          <p>Кнопка «скрыть» прячет панель. Она вернётся, когда сессия закончит, упадёт или попросит ответа. Сессия, которая просто начала работать, панель не&nbsp;возвращает.</p>
         </li>
         <li>
           <h3>Не лезет под руку</h3>
-          <p>Не забирает фокус, не занимает место на панели задач, запускается вместе с&nbsp;Windows. Видно до&nbsp;четырёх строк, остальные — прокруткой.</p>
+          <p>Не забирает фокус и&nbsp;место на&nbsp;панели задач, запускается вместе с&nbsp;Windows. Прозрачность — от&nbsp;20 до&nbsp;100&nbsp;% кнопкой ◐. Мигание берёт около 2&nbsp;% одного ядра процессора.</p>
         </li>
       </ul>
     </section>
@@ -389,16 +421,19 @@
         <li>
           <div>
             <h3>Поставьте мод в&nbsp;Claude</h3>
-            <p>Мод замечает, какие сессии закончили работу. Выполните две команды в&nbsp;терминале:</p>
+            <p>Мод передаёт виджету отметки сессий. Выполните две команды в&nbsp;терминале:</p>
             <div class="cmd"><code>claude plugin marketplace add KotovDima1C/donedock</code><button type="button" data-copy>Копировать</button></div>
             <div class="cmd"><code>claude plugin install donedock@donedock</code><button type="button" data-copy>Копировать</button></div>
             <p>Или попросите Claude в&nbsp;любой сессии: «установи плагин donedock из&nbsp;маркетплейса KotovDima1C/donedock».</p>
+            <p>Мод уже стоит с&nbsp;прошлой версии — обновите его, иначе виджет покажет только закончившие сессии:</p>
+            <div class="cmd"><code>claude plugin marketplace update donedock</code><button type="button" data-copy>Копировать</button></div>
+            <div class="cmd"><code>claude plugin update donedock@donedock</code><button type="button" data-copy>Копировать</button></div>
           </div>
         </li>
         <li>
           <div>
-            <h3>Перезапустите сессии</h3>
-            <p>Новые сессии подхватят мод сами. Хватит одной открытой сессии с&nbsp;модом — он следит за&nbsp;всеми остальными.</p>
+            <h3>Перезапустите Claude</h3>
+            <p>Новые сессии подхватят мод сами, открытые — после перезапуска. Хватит одной открытой сессии с&nbsp;модом — он следит за&nbsp;всеми остальными.</p>
           </div>
         </li>
       </ol>
@@ -416,8 +451,8 @@
     <section class="part" id="how">
       <h2>Как устроено</h2>
       <div class="how">
-        <p><strong>Мод внутри Claude</strong> раз в&nbsp;8&nbsp;секунд смотрит список сессий. Сессия была «в работе» и перестала — значит, закончила. Мод записывает её в&nbsp;файл на&nbsp;вашем компьютере.</p>
-        <p><strong>Виджет</strong> читает этот файл и рисует панель. Всё остаётся у вас: в&nbsp;сеть ни мод, ни виджет ничего не отправляют.</p>
+        <p><strong>Мод внутри Claude</strong> раз в&nbsp;8&nbsp;секунд смотрит список сессий и&nbsp;берёт у&nbsp;каждой отметку из&nbsp;боковой панели. Список он записывает в&nbsp;файл на&nbsp;вашем компьютере.</p>
+        <p><strong>Виджет</strong> читает этот файл и&nbsp;рисует панель. Закрыли Claude — через минуту строки «работает» пропадут. Всё остаётся у&nbsp;вас: в&nbsp;сеть ни&nbsp;мод, ни&nbsp;виджет ничего не&nbsp;отправляют.</p>
       </div>
     </section>
   </main>
@@ -427,12 +462,12 @@
   </footer>
 </div>
 
-<!-- Живой виджет: сессии «заканчиваются», пока вы читаете. -->
+<!-- Живой виджет: сессии работают, заканчивают и просят ответа, пока вы читаете. -->
 <aside class="dock" id="dock" aria-label="Пример виджета donedock" hidden>
   <div class="note" id="note" role="status"></div>
   <div class="panel" id="panel">
     <div class="phead">
-      <span class="t">Готово</span><span class="n" id="count">0</span>
+      <span class="t">Сессии</span><span class="n" id="count">0</span>
       <button type="button" class="op" id="op" aria-expanded="false" aria-label="Прозрачность виджета">
         <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 1a6 6 0 0 0 0 12z" fill="currentColor"/></svg>
         <span class="tip">Прозрачность виджета</span>
@@ -453,14 +488,17 @@
 
 <script>
 (() => {
-  const queue = [
-    ["Тесты для модуля оплаты", 34],
-    ["Перевод README на английский", 12],
-    ["Разбор логов прод-сервера", 0],
-    ["Рефакторинг формы заказа", 0],
-    ["Миграция на новую схему БД", 0],
-    ["Ревью ветки с поиском", 0],
-    ["Отчёт по остаткам склада", 0],
+  // Названия сессий для примера — берутся по кругу.
+  const pool = [
+    "Тесты для модуля оплаты",
+    "Перевод README на английский",
+    "Разбор логов прод-сервера",
+    "Рефакторинг формы заказа",
+    "Миграция на новую схему БД",
+    "Ревью ветки с поиском",
+    "Отчёт по остаткам склада",
+    "Обновление зависимостей",
+    "Лендинг для нового релиза",
   ];
   const dock = document.getElementById("dock");
   const panel = document.getElementById("panel");
@@ -472,36 +510,79 @@
   const slider = document.getElementById("slider");
   const opr = document.getElementById("opr");
   const opv = document.getElementById("opv");
-  let items = []; // новые первыми
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Сессия: { id, title, state: working | needs_input | failed | unread, since }.
+  // since — с какого момента у неё эта отметка; по нему список и сортируется.
+  let items = [];
   let hiddenByUser = false;
+  let nextId = 0;
+  const els = new Map(); // id → строка списка
 
-  const ago = t => {
-    const m = Math.floor((Date.now() - t) / 60000);
-    if (m < 1) return "только что";
-    if (m < 60) return m + " мин назад";
-    return Math.floor(m / 60) + " ч назад";
-  };
+  const minutes = t => Math.floor((Date.now() - t) / 60000);
+  const ago = t => { const m = minutes(t); return m < 1 ? "только что" : m < 60 ? m + " мин назад" : Math.floor(m / 60) + " ч назад"; };
+  const span = t => { const m = minutes(t); return m < 1 ? "меньше минуты" : m < 60 ? m + " мин" : Math.floor(m / 60) + " ч"; };
+  const status = it => ({
+    working: minutes(it.since) < 1 ? "работает" : "работает " + span(it.since),
+    needs_input: "ждёт ответа " + span(it.since),
+    failed: "ошибка " + ago(it.since),
+    unread: "закончила " + ago(it.since),
+  })[it.state];
+  const markHtml = state => state === "unread"
+    ? '<svg aria-hidden="true"><use href="#done"/></svg>' : "<i></i>";
+  const LABEL = { working: "работает", needs_input: "ждёт ответа", failed: "ошибка", unread: "готово" };
+
+  function makeRow(id) {
+    const li = document.createElement("li");
+    li.className = "row new";
+    li.tabIndex = 0;
+    li.innerHTML = '<span class="m"></span>' +
+      '<div class="txt"><div class="tt"></div><div class="st"></div></div>' +
+      '<button type="button" class="x" aria-label="Убрать без перехода">✕</button>';
+    li.addEventListener("animationend", e => { if (e.target === li) li.classList.remove("new"); });
+    li.addEventListener("click", e => {
+      const it = items.find(x => x.id === id);
+      if (it) open(it, !!e.target.closest(".x"));
+    });
+    li.addEventListener("keydown", e => { if (e.key === "Enter") li.click(); });
+    return li;
+  }
+
+  function fillRow(li, it) {
+    const m = li.querySelector(".m");
+    if (li.dataset.s !== it.state) {
+      const changed = !!li.dataset.s;
+      li.dataset.s = it.state;
+      m.className = "m " + it.state;
+      m.innerHTML = markHtml(it.state);
+      if (changed && !reduced) { void m.offsetWidth; m.classList.add("pop"); }
+    }
+    li.querySelector(".tt").textContent = it.title;
+    li.querySelector(".st").textContent = status(it);
+    li.setAttribute("aria-label", it.title + ", " + LABEL[it.state]);
+  }
 
   function render() {
+    items.sort((a, b) => b.since - a.since);
     count.textContent = items.length;
+    // Плавный переезд строк: запомнить, где они были, и доехать до новых мест.
+    const was = new Map();
+    for (const [id, li] of els) if (li.isConnected) was.set(id, li.getBoundingClientRect().top);
+    for (const id of [...els.keys()]) if (!items.some(x => x.id === id)) els.delete(id);
     rows.replaceChildren(...items.map(it => {
-      const li = document.createElement("li");
-      li.className = it.fresh ? "row new" : "row";
-      it.fresh = false; // анимация — только при появлении
-      li.tabIndex = 0;
-      li.innerHTML = '<svg class="d" aria-hidden="true"><use href="#done"/></svg>' +
-        '<div class="txt"><div class="tt"></div><div class="st"></div></div>' +
-        '<button type="button" class="x" aria-label="Убрать без перехода">✕</button>';
-      li.querySelector(".tt").textContent = it.title;
-      li.querySelector(".st").textContent = "закончила " + ago(it.at);
-      li.addEventListener("click", e => {
-        const viaX = e.target.closest(".x");
-        remove(it);
-        say(viaX ? "Убрано без перехода" : "Здесь открылась бы сессия «" + it.title + "»");
-      });
-      li.addEventListener("keydown", e => { if (e.key === "Enter") li.click(); });
+      let li = els.get(it.id);
+      if (!li) els.set(it.id, li = makeRow(it.id));
+      fillRow(li, it);
       return li;
     }));
+    if (!reduced)
+      for (const it of items) {
+        const li = els.get(it.id), from = was.get(it.id);
+        if (from == null) continue;
+        const dy = from - li.getBoundingClientRect().top;
+        if (Math.abs(dy) > 1)
+          li.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }],
+                     { duration: 520, easing: "cubic-bezier(.2,.7,.2,1)" });
+      }
     const show = items.length > 0 && !hiddenByUser;
     dock.hidden = !show;
     tray.hidden = !(hiddenByUser && items.length > 0);
@@ -517,6 +598,41 @@
 
   function remove(it) { items = items.filter(x => x !== it); render(); }
 
+  // Щелчок по строке — как в настоящем виджете.
+  function open(it, viaX) {
+    if (viaX) { remove(it); say("Убрано без перехода"); return; }
+    if (it.state === "needs_input") {
+      say("Вы ответили — сессия снова работает");
+      setTimeout(() => setState(it, "working"), 700);
+      return;
+    }
+    if (it.state === "working") { say("Открылась бы сессия. Она работает — строка останется"); return; }
+    remove(it);
+    say("Здесь открылась бы сессия «" + it.title + "»");
+  }
+
+  function setState(it, state) {
+    if (!items.includes(it)) return;
+    it.state = state;
+    it.since = Date.now();
+    // Закончила, упала или просит ответа — повод показать скрытую панель. Начала работать — нет.
+    if (state !== "working") hiddenByUser = false;
+    render();
+  }
+
+  function start(title, state = "working", minAgo = 0) {
+    items.push({ id: ++nextId, title, state, since: Date.now() - minAgo * 60000 });
+  }
+
+  let poolAt = 0;
+  function nextTitle() {
+    for (let i = 0; i < pool.length; i++) {
+      const t = pool[(poolAt + i) % pool.length];
+      if (!items.some(x => x.title === t)) { poolAt = (poolAt + i + 1) % pool.length; return t; }
+    }
+    return null;
+  }
+
   let noteTimer;
   function say(text) {
     note.textContent = text;
@@ -525,16 +641,40 @@
     noteTimer = setTimeout(() => note.classList.remove("on"), 1800);
   }
 
-  function finish() {
-    const next = queue.shift();
-    if (!next) return;
-    items.unshift({ title: next[0], at: Date.now() - next[1] * 60000, fresh: true });
-    hiddenByUser = false; // закончила новая — показаться снова
-    rows.scrollTop = 0;
-    render();
+  // Сценарий: первые шаги показывают каждую отметку, дальше — случайная, но правдоподобная жизнь.
+  const byTitle = t => items.find(x => x.title === t);
+  const script = [
+    () => { start(nextTitle()); render(); },
+    () => setState(byTitle(pool[0]), "unread"),
+    () => { start(nextTitle()); render(); },
+    () => setState(byTitle(pool[3]), "failed"),
+    () => setState(byTitle(pool[4]), "needs_input"),
+  ];
+  function step() {
+    if (script.length) { script.shift()(); return; }
+    const working = items.filter(x => x.state === "working").sort((a, b) => a.since - b.since);
+    const waiting = items.filter(x => x.state === "needs_input");
+    const r = Math.random();
+    if (waiting.length && r < 0.15) setState(waiting[0], "working"); // ответили в Claude
+    else if (working.length < 2 && r < 0.65) { const t = nextTitle(); if (t) { start(t); render(); } }
+    else if (working.length) {
+      const k = Math.random();
+      setState(working[0], k < 0.12 ? "failed" : k < 0.35 ? "needs_input" : "unread");
+    } else { const t = nextTitle(); if (t) { start(t); render(); } }
+    // Больше шести строк — самые старые «готово» и «ошибки» как будто открыли.
+    while (items.length > 6) {
+      const old = items.filter(x => x.state === "unread" || x.state === "failed").sort((a, b) => a.since - b.since)[0];
+      if (!old) break;
+      items = items.filter(x => x !== old);
+      render();
+    }
   }
 
-  document.getElementById("clear").addEventListener("click", () => { items = []; render(); });
+  // «Очистить» убирает закончившие и упавшие; работающие и ждущие остаются.
+  document.getElementById("clear").addEventListener("click", () => {
+    items = items.filter(x => x.state === "working" || x.state === "needs_input");
+    render();
+  });
   document.getElementById("hide").addEventListener("click", () => { hiddenByUser = true; slider.hidden = true; op.setAttribute("aria-expanded", "false"); render(); });
   tray.addEventListener("click", () => { hiddenByUser = false; render(); });
 
@@ -568,10 +708,17 @@
     if (!slider.hidden && !e.target.closest("#slider, #op")) { slider.hidden = true; op.setAttribute("aria-expanded", "false"); }
   });
 
-  // Две сессии уже закончили, остальные — пока вы читаете.
-  finish(); finish();
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const timer = setInterval(() => { if (!queue.length) clearInterval(timer); else finish(); }, reduced ? 9000 : 6000);
+  // На старте: одна закончила, одна ждёт ответа, одна работает.
+  start(pool[2], "unread", 12);
+  start(pool[1], "needs_input", 2);
+  start(pool[0], "working", 3);
+  poolAt = 3;
+  render();
+  // Пока мышь над виджетом или вкладка в фоне — список не двигается.
+  let hovering = false;
+  dock.addEventListener("pointerenter", () => (hovering = true));
+  dock.addEventListener("pointerleave", () => (hovering = false));
+  setInterval(() => { if (!hovering && !document.hidden) step(); }, reduced ? 9000 : 5000);
   setInterval(render, 30000); // обновить «N мин назад»
 
   // Шапка: линия снизу после начала прокрутки и подсветка текущего раздела.

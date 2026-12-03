@@ -41,7 +41,7 @@ static class Program
         _ = form.Handle; // создать окно: дальше оно само покажется, когда будет что показать
 
         bool dark = IsTaskbarDark();
-        using var tray = new NotifyIcon { Icon = MakeIcon(dark), Text = "donedock — завершённые сессии", Visible = true };
+        using var tray = new NotifyIcon { Icon = MakeIcon(dark), Text = "donedock — сессии Claude", Visible = true };
         // Сменили тему Windows — сменить и значок.
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
         {

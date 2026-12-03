@@ -7,8 +7,8 @@ using System.Runtime.InteropServices;
 namespace DoneDock;
 
 /// <summary>
-/// Окно поверх всех в правом нижнем углу: одна тёмная панель «Готово»,
-/// внутри — строки завершённых сессий, новые сверху. Видно до 4 строк;
+/// Окно поверх всех в правом нижнем углу: одна тёмная панель «Сессии»,
+/// внутри — строки сессий с отметкой (работает, ждёт ответа, ошибка, готово), новые сверху. Видно до 4 строк;
 /// если их больше — список крутится колесом, а край, за которым ещё есть
 /// строки, плавно растворяется. Рисуется целиком в ARGB-картинку и
 /// отдаётся Windows через UpdateLayeredWindow — так углы и тень мягкие.
@@ -28,17 +28,32 @@ public sealed class DockForm : Form
     static readonly Color DotBg = Color.FromArgb(255, 66, 50, 45);
     static readonly Color DotCheck = Color.FromArgb(255, 196, 140, 118);
     static readonly Color CloseHover = Color.FromArgb(255, 225, 225, 225);
+    // Точки отметок — приглушённые, под тёмную панель.
+    static readonly Color MarkWorking = Color.FromArgb(255, 158, 162, 170);
+    static readonly Color MarkWaiting = Color.FromArgb(255, 214, 180, 96);
+    static readonly Color MarkFailed = Color.FromArgb(255, 206, 108, 98);
+
+    // Пульс серой точки: один вдох-выдох за 2,8 с, от 25 % яркости до полной.
+    const int PulseMs = 2800;
+    const float PulseMin = 0.25f;
+    /// <summary>Кадры пульса — работает, только пока видна хоть одна работающая сессия.</summary>
+    readonly System.Windows.Forms.Timer _pulse = new() { Interval = 80 };
+    /// <summary>Последний нарисованный кадр — без серых точек.</summary>
+    Bitmap? _frame;
+    /// <summary>Где на кадре серые точки и насколько растворены (край прокрутки).</summary>
+    readonly List<(RectangleF Dot, float Fade)> _pulseDots = new();
+    List<RectangleF>? _collectDots; // пока рисуется кадр: точки в координатах списка
 
     readonly Store _store = new();
     readonly System.Windows.Forms.Timer _poll = new() { Interval = 1500 };
     readonly System.Windows.Forms.Timer _tick = new() { Interval = 30_000 };
-    List<DoneEntry> _entries = new(); // новые первыми
+    List<LiveEntry> _entries = new(); // новые первыми
     bool _isHiddenByUser;
     HashSet<string> _seenWhenHidden = new(); // что было в списке, когда нажали «скрыть»
     int _scroll; // сдвиг списка в пикселях
 
     /// <summary>Что где нарисовано — для кликов и наведения.</summary>
-    readonly List<(Rectangle Row, Rectangle Close, DoneEntry Entry)> _hits = new();
+    readonly List<(Rectangle Row, Rectangle Close, LiveEntry Entry)> _hits = new();
     Rectangle _clearBtn, _hideBtn, _opacityBtn, _viewport;
     string? _hover; // id строки, "close:id", "clear", "hide", "opacity" или "slider"
 
@@ -70,7 +85,10 @@ public sealed class DockForm : Form
         Text = "donedock";
 
         _poll.Tick += (_, _) => Refresh(false);
-        _tick.Tick += (_, _) => Redraw();
+        // Раз в 30 с — перечитать целиком: обновить «N мин назад» и убрать «работает»,
+        // если мод перестал писать (Claude закрыт).
+        _tick.Tick += (_, _) => Refresh(true);
+        _pulse.Tick += (_, _) => Present();
         _poll.Start();
         _tick.Start();
         // Мышь ушла с виджета — ползунок через секунду сворачивается.
@@ -116,7 +134,10 @@ public sealed class DockForm : Form
         }
     }
 
-    static string Key(DoneEntry e) => e.Id + "@" + e.FinishedRaw;
+    static string Key(LiveEntry e) => e.Id + "@" + e.State + "@" + e.SinceRaw;
+
+    /// <summary>Отметки, которые ещё «живые»: клик по строке их не гасит.</summary>
+    static bool IsOngoing(LiveEntry e) => e.State is LiveState.Working or LiveState.NeedsInput;
 
     /// <summary>--snapshot файл.png: нарисовать один раз в файл и выйти (для проверки вида).</summary>
     public static string? SnapshotPath;
@@ -128,7 +149,7 @@ public sealed class DockForm : Form
     public void Refresh(bool force)
     {
         if (!force && !_store.HasChanged()) return;
-        _entries = _store.Load().OrderByDescending(x => x.FinishedAt).ToList();
+        _entries = _store.Load().OrderByDescending(x => x.Since).ToList();
         if (SnapshotPath != null)
         {
             _scroll = Px(SnapshotScroll);
@@ -136,8 +157,9 @@ public sealed class DockForm : Form
             _sliderOpen = SnapshotSlider;
             if (SnapshotTip) { _hover = "opacity"; _tipShown = true; }
         }
-        // Пока скрыт — показаться снова, если закончила новая сессия.
-        if (_isHiddenByUser && _entries.Any(e => !_seenWhenHidden.Contains(Key(e))))
+        // Пока скрыт — показаться снова, если сессия закончила, упала или ждёт ответа.
+        // Начала работать — не повод: иначе виджет выскакивал бы на каждый твой ответ.
+        if (_isHiddenByUser && _entries.Any(e => e.State != LiveState.Working && !_seenWhenHidden.Contains(Key(e))))
         {
             _isHiddenByUser = false;
             _scroll = 0; // новая — сверху, её и показать
@@ -146,9 +168,10 @@ public sealed class DockForm : Form
         Redraw();
     }
 
+    /// <summary>«Очистить»: убрать закончившие и упавшие. Работающие и ждущие ответа остаются.</summary>
     public void DismissAll()
     {
-        _store.Dismiss(_entries);
+        _store.Dismiss(_entries.Where(e => !IsOngoing(e)));
         Refresh(true);
     }
 
@@ -159,9 +182,11 @@ public sealed class DockForm : Form
         if (!IsHandleCreated) return;
         if (_entries.Count == 0 || _isHiddenByUser)
         {
+            _pulse.Stop();
             if (Visible) Hide();
             return;
         }
+        if (SnapshotPath == null) _pulse.Enabled = _entries.Any(e => e.State == LiveState.Working);
 
         int shadow = Px(16);               // поле под тень вокруг панели
         int width = Px(340);               // ширина панели
@@ -180,7 +205,9 @@ public sealed class DockForm : Form
         bool tip = _tipShown && !_sliderOpen;
         int above = _sliderOpen ? sliderH + Px(6) : tip ? tipH + Px(6) : 0; // место над панелью под ползунок или подсказку
 
-        using var bmp = new Bitmap(width + shadow * 2, above + panelH + shadow * 2, PixelFormat.Format32bppArgb);
+        var bmp = new Bitmap(width + shadow * 2, above + panelH + shadow * 2, PixelFormat.Format32bppArgb);
+        _pulseDots.Clear();
+        _collectDots = new();
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -223,13 +250,27 @@ public sealed class DockForm : Form
                         _hits.Add((rowOnScreen, Offset(close), _entries[i]));
                     }
                 }
+                int fadeTop = 0, fadeBottom = 0;
                 if (hasScroll)
                 {
                     int fade = (int)(rowH * 0.85);
-                    FadeEdges(list, top: _scroll > 0 ? Math.Min(fade, _scroll + Px(12)) : 0,
-                                    bottom: _scroll < maxScroll ? Math.Min(fade, maxScroll - _scroll + Px(12)) : 0);
+                    fadeTop = _scroll > 0 ? Math.Min(fade, _scroll + Px(12)) : 0;
+                    fadeBottom = _scroll < maxScroll ? Math.Min(fade, maxScroll - _scroll + Px(12)) : 0;
+                    FadeEdges(list, fadeTop, fadeBottom);
                 }
                 g.DrawImageUnscaled(list, _viewport.X, _viewport.Y);
+
+                // Серые точки рисуются поверх готового кадра (Present) — так на каждый
+                // кадр пульса не надо заново рисовать всё окно.
+                foreach (var d in _collectDots)
+                {
+                    float cy = d.Y + d.Height / 2;
+                    if (cy < 0 || cy >= viewH) continue;
+                    var at = d;
+                    at.Offset(_viewport.Location);
+                    _pulseDots.Add((at, FadeAt((int)cy, viewH, fadeTop, fadeBottom)));
+                }
+                _collectDots = null;
             }
 
             if (hasScroll) DrawScrollbar(g, viewH, contentH, maxScroll);
@@ -244,6 +285,28 @@ public sealed class DockForm : Form
 
             if (tip) DrawTip(g, OpacityTip, _opacityBtn.X + _opacityBtn.Width / 2, shadow, tipH, panel.Right);
         }
+
+        _frame?.Dispose();
+        _frame = bmp;
+        Present();
+    }
+
+    /// <summary>Показать готовый кадр, дорисовав на нём серые точки в текущей фазе пульса.</summary>
+    void Present()
+    {
+        if (_frame == null) return;
+        using var bmp = new Bitmap(_frame);
+        if (_pulseDots.Count > 0)
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float level = PulseMin + (1 - PulseMin) * PulseLevel();
+                foreach (var (dot, k) in _pulseDots)
+                {
+                    using var b = new SolidBrush(Color.FromArgb((int)(255 * level * k), MarkWorking));
+                    g.FillEllipse(b, dot);
+                }
+            }
 
         if (SnapshotPath != null) { bmp.Save(SnapshotPath); Application.Exit(); return; }
 
@@ -329,7 +392,7 @@ public sealed class DockForm : Form
 
         int x = panel.X + Px(16);
         int cy = panel.Y + headerH / 2;
-        const string head = "Готово";
+        const string head = "Сессии";
         var headSize = g.MeasureString(head, headFont);
         using (var b = new SolidBrush(TitleColor))
             g.DrawString(head, headFont, b, x, cy - headSize.Height / 2);
@@ -399,24 +462,17 @@ public sealed class DockForm : Form
     }
 
     /// <summary>Строка списка; возвращает место крестика.</summary>
-    Rectangle DrawRow(Graphics g, Rectangle row, DoneEntry entry, DateTimeOffset now)
+    Rectangle DrawRow(Graphics g, Rectangle row, LiveEntry entry, DateTimeOffset now)
     {
         bool hover = _hover == entry.Id || _hover == "close:" + entry.Id;
         using (var path = Round(row, Px(10)))
         using (var b = new SolidBrush(hover ? RowHover : RowBg))
             g.FillPath(b, path);
 
-        // Значок «готово»: кружок с галочкой.
+        // Значок отметки слева; место под него одно на все отметки — названия стоят ровно.
         int r = Px(22);
         var dot = new Rectangle(row.X + Px(12), row.Y + (row.Height - r) / 2, r, r);
-        using (var b = new SolidBrush(DotBg)) g.FillEllipse(b, dot);
-        using (var p = new Pen(DotCheck, Px(1.8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-            g.DrawLines(p, new[]
-            {
-                new PointF(dot.X + r * 0.28f, dot.Y + r * 0.52f),
-                new PointF(dot.X + r * 0.44f, dot.Y + r * 0.68f),
-                new PointF(dot.X + r * 0.73f, dot.Y + r * 0.36f),
-            });
+        DrawMark(g, dot, entry.State);
 
         using var titleFont = F("Segoe UI Semibold", 10f);
         using var subFont = F("Segoe UI", 8.5f);
@@ -427,7 +483,7 @@ public sealed class DockForm : Form
         using (var b = new SolidBrush(TitleColor))
             g.DrawString(entry.Title, titleFont, b, new RectangleF(tx, row.Y + Px(9), textW, Px(20)), fmt);
         using (var b = new SolidBrush(SubColor))
-            g.DrawString("закончила " + Ago(entry.FinishedAt, now), subFont, b, new RectangleF(tx, row.Y + Px(30), textW, Px(18)), fmt);
+            g.DrawString(Status(entry, now), subFont, b, new RectangleF(tx, row.Y + Px(30), textW, Px(18)), fmt);
 
         // Крестик — только при наведении на строку.
         if (hover)
@@ -441,6 +497,75 @@ public sealed class DockForm : Form
             g.DrawLine(p, cx + c / 2, cy - c / 2, cx - c / 2, cy + c / 2);
         }
         return close;
+    }
+
+    /// <summary>
+    /// «Готово» — значок donedock (кружок с галочкой). Остальное — маленькая точка:
+    /// серая медленно «дышит», пока сессия работает; жёлтая — ждёт ответа; красная — ошибка.
+    /// </summary>
+    void DrawMark(Graphics g, Rectangle slot, LiveState state)
+    {
+        if (state == LiveState.Unread)
+        {
+            int r = slot.Width;
+            using (var b = new SolidBrush(DotBg)) g.FillEllipse(b, slot);
+            using var p = new Pen(DotCheck, Px(1.8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            g.DrawLines(p, new[]
+            {
+                new PointF(slot.X + r * 0.28f, slot.Y + r * 0.52f),
+                new PointF(slot.X + r * 0.44f, slot.Y + r * 0.68f),
+                new PointF(slot.X + r * 0.73f, slot.Y + r * 0.36f),
+            });
+            return;
+        }
+
+        var color = state switch
+        {
+            LiveState.NeedsInput => MarkWaiting,
+            LiveState.Failed => MarkFailed,
+            _ => MarkWorking,
+        };
+        float cx = slot.X + slot.Width / 2f, cy = slot.Y + slot.Height / 2f;
+        float d = Px(8);
+        var rect = new RectangleF(cx - d / 2, cy - d / 2, d, d);
+        if (state == LiveState.Working)
+        {
+            // Серую точку рисует Present поверх кадра — в фазе пульса.
+            _collectDots?.Add(rect);
+            return;
+        }
+        // Мягкий ореол, чтобы маленькая цветная точка не терялась.
+        float h = Px(16);
+        using (var halo = new SolidBrush(Color.FromArgb(38, color)))
+            g.FillEllipse(halo, cx - h / 2, cy - h / 2, h, h);
+        using var b2 = new SolidBrush(color);
+        g.FillEllipse(b2, rect);
+    }
+
+    /// <summary>0..1 — косинус: плавно разгорается и плавно гаснет, без рывков на краях.</summary>
+    static float PulseLevel()
+    {
+        double t = Environment.TickCount64 % PulseMs / (double)PulseMs;
+        return (float)(0.5 - 0.5 * Math.Cos(2 * Math.PI * t));
+    }
+
+    static string Status(LiveEntry e, DateTimeOffset now) => e.State switch
+    {
+        LiveState.Working => (now - e.Since).TotalMinutes < 1 ? "работает" : "работает " + Span(e.Since, now),
+        LiveState.NeedsInput => "ждёт ответа " + Span(e.Since, now),
+        LiveState.Failed => "ошибка " + Ago(e.Since, now),
+        _ => "закончила " + Ago(e.Since, now),
+    };
+
+    /// <summary>Сколько длится: «3 мин», «1 ч 20 мин».</summary>
+    static string Span(DateTimeOffset from, DateTimeOffset now)
+    {
+        var min = (int)Math.Max(0, (now - from).TotalMinutes);
+        if (min < 1) return "меньше минуты";
+        if (min < 60) return $"{min} мин";
+        var h = min / 60;
+        if (h < 24) return min % 60 == 0 ? $"{h} ч" : $"{h} ч {min % 60} мин";
+        return $"{h / 24} дн";
     }
 
     void DrawScrollbar(Graphics g, int viewH, int contentH, int maxScroll)
@@ -467,10 +592,7 @@ public sealed class DockForm : Form
             Marshal.Copy(data.Scan0, buf, 0, buf.Length);
             for (int y = 0; y < bmp.Height; y++)
             {
-                float k = 1f;
-                if (top > 0 && y < top) k = Math.Min(k, Ease((y + 0.5f) / top));
-                int fromBottom = bmp.Height - 1 - y;
-                if (bottom > 0 && fromBottom < bottom) k = Math.Min(k, Ease((fromBottom + 0.5f) / bottom));
+                float k = FadeAt(y, bmp.Height, top, bottom);
                 if (k >= 1f) continue;
                 int line = y * data.Stride;
                 for (int x = 0; x < bmp.Width; x++)
@@ -482,6 +604,16 @@ public sealed class DockForm : Form
             Marshal.Copy(buf, 0, data.Scan0, buf.Length);
         }
         finally { bmp.UnlockBits(data); }
+    }
+
+    /// <summary>Во сколько раз растворена строка y списка высотой height (1 — не растворена).</summary>
+    static float FadeAt(int y, int height, int top, int bottom)
+    {
+        float k = 1f;
+        if (top > 0 && y < top) k = Math.Min(k, Ease((y + 0.5f) / top));
+        int fromBottom = height - 1 - y;
+        if (bottom > 0 && fromBottom < bottom) k = Math.Min(k, Ease((fromBottom + 0.5f) / bottom));
+        return k;
     }
 
     /// <summary>Мягкая кривая: верх строки читается, к краю — в ноль.</summary>
@@ -630,7 +762,9 @@ public sealed class DockForm : Form
         var id = hit.StartsWith("close:") ? hit[6..] : hit;
         var entry = _entries.FirstOrDefault(x => x.Id == id);
         if (entry == null) return;
-        _store.Dismiss([entry]);
+        // Крестик убирает любую строку (до смены отметки). Клик гасит только «готово» и «ошибку»:
+        // работающая и ждущая ответа сессия остаётся, пока Claude не сменит отметку.
+        if (hit.StartsWith("close:") || !IsOngoing(entry)) _store.Dismiss([entry]);
         if (!hit.StartsWith("close:") && entry.Link.Length > 0)
         {
             try { Process.Start(new ProcessStartInfo(entry.Link) { UseShellExecute = true }); }
@@ -642,7 +776,7 @@ public sealed class DockForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _poll.Dispose(); _tick.Dispose(); _sliderClose.Dispose(); _tipDelay.Dispose(); }
+        if (disposing) { _poll.Dispose(); _tick.Dispose(); _pulse.Dispose(); _frame?.Dispose(); _sliderClose.Dispose(); _tipDelay.Dispose(); }
         base.Dispose(disposing);
     }
 }
